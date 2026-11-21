@@ -76,3 +76,14 @@ def test_make_provider():
     assert isinstance(make_provider("free"), FreeDictionary)
     with pytest.raises(ValueError, match="Unknown"):
         make_provider("nope")
+
+
+# Bug (bug bash): "obdurate" showed the pronunciation "/-ət/", a suffix fragment the
+# Free Dictionary API lists first, instead of the whole word's pronunciation.
+def test_suffix_fragment_pronunciations_are_skipped():
+    payload = [{"word": "obdurate", "phonetic": "/-ət/",
+                "phonetics": [{"text": "/-ət/"}, {"text": "/ˈɒbdjʊɹət/"}],
+                "meanings": [{"partOfSpeech": "adjective", "definitions": [{"definition": "stubborn"}]}]}]
+    assert parse_free_dictionary(payload)[0].phonetic == "/ˈɒbdjʊɹət/"
+    only_fragment = [{**payload[0], "phonetics": [{"text": "/-ət/"}]}]
+    assert parse_free_dictionary(only_fragment)[0].phonetic == ""

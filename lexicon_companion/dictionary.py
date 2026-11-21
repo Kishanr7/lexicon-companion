@@ -90,6 +90,12 @@ class Provider(Protocol):
     def fetch(self, term: str) -> Lookup: ...
 
 
+def _whole(phonetic: object) -> str:
+    """A pronunciation of the whole word, or "". Drops suffix fragments like "/-ət/"."""
+    text = str(phonetic or "").strip()
+    return "" if text.strip("/[] ").startswith(("-", "‐")) else text
+
+
 def parse_free_dictionary(payload: object) -> list[Entry]:
     """Turn a Free Dictionary API reply into entries, ignoring anything malformed."""
     entries: list[Entry] = []
@@ -98,12 +104,12 @@ def parse_free_dictionary(payload: object) -> list[Entry]:
     for raw in payload:
         if not isinstance(raw, dict):
             continue
-        phonetic = raw.get("phonetic") or ""
+        phonetic = _whole(raw.get("phonetic"))
         audio = ""
         for ph in raw.get("phonetics") or []:
             if not isinstance(ph, dict):
                 continue
-            phonetic = phonetic or ph.get("text") or ""
+            phonetic = phonetic or _whole(ph.get("text"))
             if not audio and ph.get("audio"):
                 audio = ph["audio"]
         senses: list[Sense] = []
