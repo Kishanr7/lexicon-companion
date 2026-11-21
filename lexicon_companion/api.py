@@ -153,9 +153,15 @@ def create_app(store: Store, dictionary: Provider | str = "free") -> FastAPI:
         else:
             result = lookup_with_inflections(provider, shown)
             store.cache_put(key, provider.name, result.to_dict())
+        # Save new words the way the dictionary spells them: "Ameliorated" at the start
+        # of a sentence is stored as "ameliorated", while "Byzantine" keeps its capital.
+        headword = shown
+        if result.status == "ok":
+            headword = next((e.headword for e in result.entries if word_key(e.headword) == key), shown)
         return {
             "word": shown,
             "key": key,
+            "headword": headword,
             "existing": store.find_word(shown),
             "similar": store.similar_words(shown),
             "dictionary": result.to_dict(),

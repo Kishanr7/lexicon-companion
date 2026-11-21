@@ -410,3 +410,10 @@ def test_app_shell_and_install_files_are_served(client):
     assert m["display"] == "standalone" and {i["sizes"] for i in m["icons"]} >= {"192x192", "512x512"}
     for icon in ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "icon.svg"]:
         assert client.get(f"/static/icons/{icon}").status_code == 200
+
+
+# Bug (bug bash): "Ameliorated", capitalised only because it began the sentence, was
+# stored with its capital for good. The lookup now suggests the dictionary's spelling.
+def test_lookup_suggests_the_dictionary_spelling_for_a_new_word(client):
+    assert client.get("/api/lookup", params={"word": "Obdurate"}).json()["headword"] == "obdurate"
+    assert client.get("/api/lookup", params={"word": "Snollygoster"}).json()["headword"] == "Snollygoster"

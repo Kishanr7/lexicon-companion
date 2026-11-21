@@ -459,7 +459,7 @@ async function viewCapture() {
       sentence: sentence.value,
       sense,
       word_id: linkTo ? linkTo.id : null,
-      headword: !lastLookup?.existing && !linkTo && baseForm ? baseForm : null,
+      headword: lastLookup?.existing || linkTo ? null : baseForm || lastLookup?.headword || null,
       phonetic: results.dataset.phonetic || "",
       audio_url: results.dataset.audio || "",
     };

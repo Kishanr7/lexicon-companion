@@ -19,12 +19,12 @@ def test_first_run_save_a_word_and_see_it_everywhere(ui: Page, server):
     no_horizontal_scroll(ui)
     add_first_book(ui)
     capture(ui, "Obdurate", S1, pick=1)
-    expect(ui.locator("#toast")).to_contain_text("Saved “Obdurate”")
+    expect(ui.locator("#toast")).to_contain_text("Saved “obdurate”")
     expect(ui.locator("#recent")).to_contain_text("Hardened against feelings")
     expect(ui.locator("#page")).to_have_value("41")  # page is kept for the next word
     expect(ui.locator("#word")).to_have_value("")
     ui.locator("#recent a.item").first.click()
-    expect(ui.locator("#headword")).to_have_text("Obdurate")
+    expect(ui.locator("#headword")).to_have_text("obdurate")
     expect(ui.locator(".encounter mark")).to_have_text("obdurate")
     expect(ui.locator(".encounter")).to_contain_text("p.41 of Middlemarch")
     expect(ui.locator("#meanings")).to_contain_text("Hardened against feelings")
@@ -187,3 +187,18 @@ def test_pasted_html_is_shown_as_text_not_run(ui: Page, server):
     expect(ui.locator("#recent")).to_be_visible()
     expect(ui.locator("#current-book")).to_have_text("<img src=x onerror=alert(1)>")
     assert ui.evaluate("window.pwned") is None
+
+
+def test_saving_several_words_in_a_row(ui: Page, server):
+    add_first_book(ui)
+    for word, sentence in [("obdurate", "He remained obdurate."), ("Ameliorated", "Nothing ameliorated it."),
+                           ("laconic", "A laconic reply.")]:
+        ui.fill("#word", word)
+        ui.fill("#page", "41")
+        ui.locator("#word").dispatch_event("change")
+        ui.fill("#sentence", sentence)
+        ui.wait_for_selector("#lookup .sense")
+        ui.click("#save")
+        expect(ui.locator("#recent")).to_contain_text(word.lower())
+        expect(ui.locator("#word")).to_have_value("")
+    assert server.store.counts()["encounters"] == 3

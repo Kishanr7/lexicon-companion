@@ -34,3 +34,16 @@ def test_unknown_word_does_not_steal_focus_from_the_sentence(ui: Page, server):
     ui.keyboard.type("The mayor was a snollygoster.")
     expect(ui.locator("#sentence")).to_have_value("The mayor was a snollygoster.")
     expect(ui.locator("#own-meaning")).to_have_value("")
+
+
+
+# Bug (bug bash): a word typed with a capital because it began the sentence was saved
+# capitalised ("Ameliorated"), unlike the dictionary and the rest of the list.
+def test_word_capitalised_at_sentence_start_is_saved_lowercase(ui: Page, server):
+    add_first_book(ui)
+    ui.fill("#word", "Laconic")
+    ui.locator("#word").dispatch_event("change")
+    ui.fill("#sentence", "Laconic as ever, he nodded.")
+    ui.locator("#dict-senses .sense").first.click()
+    ui.click("#save")
+    expect(ui.locator("#toast")).to_contain_text("Saved “laconic”")
