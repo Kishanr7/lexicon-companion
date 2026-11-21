@@ -145,7 +145,7 @@ only home-screen install and opening with no connection need HTTPS.
 - One command: `pytest`. CI runs it on Linux, Windows and macOS with Python 3.10 and
   3.13, and boots the Docker image.
 
-## 9. No sign-in in v0.1
+## 9. No sign-in in v0.1 (superseded by 13)
 
 **Decision.** The app has no accounts or password. It listens on `127.0.0.1` by
 default; `LEXICON_HOST=0.0.0.0` exposes it to the local network.
@@ -154,3 +154,54 @@ default; `LEXICON_HOST=0.0.0.0` exposes it to the local network.
 Anyone who can reach the port can read and change the data, so the README says to
 expose it only on a trusted network or through a private network such as Tailscale.
 An optional access password for servers on the open internet is tracked as an issue.
+
+## 10. Colours and fonts (v0.1.1)
+
+**Decision.** A warm "Paper" palette: cream page (`#F5EFE3`) and soft brown-black ink
+(`#2F2A24`) by day, warm charcoal (`#1F1C19`) and warm off-white by night, switching with
+the system setting. Literata for words and sentences, Atkinson Hyperlegible for the
+interface, both bundled as Latin-subset WOFF2 files (about 98 KB).
+
+**Why.** Studies summarised by Nielsen Norman Group find dark-on-light text reads faster
+and more accurately in normal light, with dark mode helping mainly in dim rooms, so both
+are kept. Neither uses pure white or black; text contrast is about 12:1 (well above
+WCAG AA's 4.5:1) without the glare of 21:1. Literata was designed for long reading on
+screens; Atkinson Hyperlegible (Braille Institute) keeps easily confused letters apart.
+Bundling, instead of a font service, keeps rule 6: no third party sees the user's visits.
+
+## 11. Photo of the page: on-device text recognition (v0.1.1)
+
+**Decision.** Tesseract.js (Tesseract OCR compiled to WebAssembly, Apache 2.0) bundled in
+`static/vendor/tesseract/` and loaded only the first time a photo is used. Only the
+SIMD build is included (supported by every current browser, including Safari 16.4+);
+older browsers get a clear "type or paste instead" message. Big photos are scaled to
+2,000 px before reading. Words hyphenated across a line break are rejoined before
+sentences are matched, and the user taps the word in the recognised text.
+
+**Why.** Rules 5 and 6: free, no key, and the photo never leaves the phone. Accuracy on
+a flat, well-lit book page is good; curved or dim pages can need a small correction,
+which the editable sentence box allows.
+
+**Given up.** About 7 MB in the repository and a one-time download per device. An
+optional AI-vision reader (more accurate, needs the user's key and sends the photo to
+that provider) can be added later as a second reader behind the same interface.
+
+## 12. Testing on every platform (v0.1.1)
+
+Every end-to-end test runs on Chromium (Android Chrome profile and desktop), WebKit
+(iPhone 14 profile and desktop Safari) and Gecko (Firefox), on Linux, Windows and macOS
+in CI. Emulation can't stand in for physical phones, so `docs/testing.md` has a short
+checklist to run on a real iPhone and Android phone before each release.
+
+## 13. Optional password (v0.1.1, closes #8)
+
+**Decision.** `LEXICON_PASSWORD` switches on a sign-in for every `/api/` route; the app
+shell (no data) stays public so it can show the sign-in screen and work offline. The
+session cookie is an HMAC-SHA256 of the password's hash made with a random secret
+stored as `secret.key` in the data folder; it is HttpOnly, SameSite=Lax, Secure over
+HTTPS, and lasts a year. Five wrong passwords from one address, or thirty overall,
+pause sign-in for 15 minutes.
+
+**Why.** Single user, so no accounts or user table (rule 6 forbids required accounts).
+Changing the password, or deleting `secret.key`, signs every device out. Without a
+password the app behaves exactly as in v0.1.0.
