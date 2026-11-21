@@ -1,12 +1,148 @@
 # lexicon-companion
 
-A self-hosted English companion built around **the words you meet in your own reading**.
+**A self-hosted English companion built on the words you meet in your own books.**
 
-You save a word together with the exact sentence, book and page where you met it.
-When you meet it again, the app asks you to **guess the meaning before it shows it**.
-Over time the same words move from recognising, to recalling, to writing and finally
-**speaking** them.
+Most vocabulary apps hand you someone else's word list. This one starts from *your*
+reading. When you meet a word you don't know, you save it with **the exact sentence,
+book and page** where you met it, and keep **the meaning that fits that sentence**.
+Meet it again in another chapter or another book, and it becomes a new encounter of the
+same word, so you can see every place it has turned up.
 
-Status: early development. See the [roadmap issues](../../issues) for the plan.
+What makes it different:
 
-MIT licensed. Private by design: your data stays on your own machine.
+- **Every word keeps its sentences.** Not just a definition: each time you met it, in
+  which book, on which page, and what it meant there.
+- **Guess before you look** (v0.2, next). When you meet a saved word again, the app asks
+  what you think it means *before* showing the meaning. That one step of trying to
+  recall is what makes words stick.
+- **From reading to speaking.** The same words then move on to writing your own
+  sentences, saying them aloud, and using them in conversation (see the
+  [roadmap](#roadmap)).
+- **Yours.** Runs on your own computer or server. No account, no tracking, export
+  everything at any time. Free; AI features later will be optional and use your own key.
+
+<p>
+  <img src="docs/media/save.png" width="240" alt="Saving a word: the current book, the word, page and sentence, a note that you met it before on page 42, and the meanings to pick from">
+  <img src="docs/media/word.png" width="240" alt="A word's page: every sentence where you met 'obdurate', highlighted, with page, book and the meaning chosen for each">
+  <img src="docs/media/words.png" width="240" alt="Your words: a searchable list with the chosen meaning and how many times you met each word">
+</p>
+
+## What v0.1 does
+
+- Set the book you're reading (title, author) and switch between books.
+- Save a word in about ten seconds, one-handed: word, page, and the sentence (typed or
+  pasted). The page is remembered for the next word.
+- See dictionary meanings with part of speech and pronunciation, and tap the one that
+  fits your sentence. Not in the dictionary, or no connection? Write your own meaning,
+  or save now and add it later.
+- Save a word you already have and it's added as a new encounter: the app shows where
+  you met it before. Different forms count as the same word (*Obdurate*, *obdurate*,
+  *"obdurate,"*), and other forms are suggested (*ameliorated* → *ameliorate*).
+- Open a word to see every sentence and book where you met it; open a book to see all
+  its words. Search and sort your words.
+- Edit or delete any word, sentence, meaning or book; merge two forms of one word.
+- Export everything as CSV (opens cleanly in Excel, Numbers or Google Sheets) or JSON.
+- Works on a phone browser and installs to the home screen. If the connection drops
+  while you save, the word waits on the phone and syncs by itself.
+
+## Run it
+
+You need **Python 3.10+** *or* **Docker**.
+
+**With Python** (one command after cloning):
+
+```sh
+git clone https://github.com/Kishanr7/lexicon-companion.git
+cd lexicon-companion
+pip install . && lexicon-companion
+```
+
+Open <http://localhost:8000>. Your data is stored in `./data/lexicon.sqlite`.
+
+**With Docker:**
+
+```sh
+docker compose up -d
+```
+
+Open <http://localhost:8000>. Data is kept in the `lexicon-data` Docker volume.
+
+### Use it on your phone
+
+The app listens only on your own computer by default. To reach it from your phone on
+the same Wi-Fi, copy `.env.example` to `.env` and set `LEXICON_HOST=0.0.0.0` (Docker
+already does this), restart, and open the `phone:` address it prints, e.g.
+`http://192.168.1.20:8000`.
+
+That works for saving words, including offline saving. To **add it to your home
+screen** and open it with no connection, browsers require HTTPS. Two easy ways:
+
+- **Tailscale** (free for personal use, also lets you use it away from home): install
+  it on the computer and the phone, then run `tailscale serve 8000` and open the
+  `https://…ts.net` address on your phone.
+- **Caddy** on a server with a domain: `caddy reverse-proxy --from words.example.com --to localhost:8000`.
+
+There is no sign-in in v0.1, so only expose it on a network you trust (your home Wi-Fi
+or Tailscale), not the open internet.
+
+### Settings
+
+All optional, in `.env` or as environment variables (see `.env.example`):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `LEXICON_HOST` | `127.0.0.1` | `0.0.0.0` to allow your phone on the same network |
+| `LEXICON_PORT` | `8000` | Port |
+| `LEXICON_DATA_DIR` | `data` | Where the database is kept |
+| `LEXICON_DICTIONARY` | `free` | `free` = Free Dictionary API, `off` = no lookups |
+
+## Free mode and AI mode
+
+Everything in v0.1 is **free mode**: no AI, no API keys, no paid services. Meanings come
+from the free, open [Free Dictionary API](https://dictionaryapi.dev) (Wiktionary data).
+Later steps that need AI (feedback on your sentences, conversation practice) will be
+optional and switch on only when you add your own API key.
+
+## Privacy
+
+- All your words, sentences and books stay in one SQLite file on your machine.
+- The only thing that ever leaves it is **the word you look up**, sent to the free
+  dictionary, and the pronunciation audio your browser fetches when you tap Listen.
+  No sentence, book or identifier is sent. Set `LEXICON_DICTIONARY=off` to send nothing.
+- No accounts, no analytics, no telemetry.
+- Back up by copying `data/lexicon.sqlite`, or use **More → Download JSON**.
+
+## Roadmap
+
+Each step works on the same words and sentences, and each is a tagged release.
+
+| Step | Ability | What you do | Release |
+|---|---|---|---|
+| 1 | Recognise | Save a word with the exact sentence, book and page | **v0.1 (this)** |
+| 2 | Recall | Guess the meaning before it's revealed on re-encounters; daily spaced reviews | v0.2 |
+| 3 | Write | Use a word in your own sentence and get feedback | v0.3 |
+| 4 | Speak | Say a sentence aloud; it's transcribed and checked | v0.4 |
+| 5 | Converse | A short daily AI conversation that uses your words | v0.5 |
+| 6 | Notice | Paste an email or meeting transcript; spot words worth learning | v0.6 |
+
+Follow the plan in the [roadmap issues](https://github.com/Kishanr7/lexicon-companion/issues?q=label%3Aroadmap).
+
+## Development
+
+```sh
+python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -e ".[test]"
+python -m playwright install chromium
+pytest
+```
+
+`pytest` runs everything: unit, integration, performance (1,000 words) and end-to-end
+tests that drive the real UI in Chromium at phone and desktop sizes. The tests never
+touch the network. CI runs them on Linux, Windows and macOS.
+
+Design choices and their reasons are in [docs/decisions.md](docs/decisions.md). See
+[CONTRIBUTING.md](CONTRIBUTING.md) to help.
+
+## Licence
+
+[MIT](LICENSE)
