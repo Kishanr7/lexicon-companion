@@ -132,12 +132,12 @@ Follow the plan in the [roadmap issues](https://github.com/Kishanr7/lexicon-comp
 ```sh
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[test]"
-python -m playwright install chromium
+python -m playwright install chromium webkit firefox
 pytest
 ```
 
 `pytest` runs everything: unit, integration, performance (1,000 words) and end-to-end
-tests that drive the real UI in Chromium at phone and desktop sizes. The tests never
+tests that drive the real UI as iPhone Safari, Android Chrome, desktop Chrome, Safari and Firefox. The tests never
 touch the network. CI runs them on Linux, Windows and macOS.
 
 Design choices and their reasons are in [docs/decisions.md](docs/decisions.md). See

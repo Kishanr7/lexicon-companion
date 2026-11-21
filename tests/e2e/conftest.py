@@ -1,6 +1,7 @@
 """Shared fixtures for end-to-end tests: a real server and Chromium at phone and desktop sizes."""
 
 import csv
+import os
 import io
 import re
 import socket
@@ -50,13 +51,49 @@ def server(tmp_path):
     s.stop()
 
 
-@pytest.fixture(params=["phone", "desktop"])
-def ui(request, browser, playwright, server):
-    if request.param == "phone":
-        ctx = browser.new_context(**playwright.devices["Pixel 7"], service_workers="block")
-    else:
-        ctx = browser.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
-    ctx.set_default_timeout(8000)
+# Every UI test runs on each of these: the three browser engines (Chromium = Chrome,
+# Edge, Android; WebKit = Safari on iPhone and Mac; Gecko = Firefox) with real device
+# profiles (screen size, pixel ratio, touch, user agent). CI runs them on Linux,
+# Windows and macOS. Emulation is not a real phone: see docs/testing.md.
+PLATFORMS = {
+    "android-chrome": ("chromium", "Pixel 7"),
+    "iphone-safari": ("webkit", "iPhone 14"),
+    "desktop-chrome": ("chromium", None),
+    "mac-safari": ("webkit", "Desktop Safari"),
+    "desktop-firefox": ("firefox", None),
+}
+
+
+@pytest.fixture(scope="session")
+def browsers(playwright):
+    launched = {}
+
+    def get(engine):
+        if engine not in launched:
+            try:
+                launched[engine] = getattr(playwright, engine).launch()
+            except Exception as exc:
+                # Some local machines block a browser (e.g. Windows Smart App Control
+                # refusing Playwright's Firefox). Skip locally; CI must run every engine.
+                if os.environ.get("CI"):
+                    raise
+                launched[engine] = exc
+        if isinstance(launched[engine], Exception):
+            pytest.skip(f"{engine} could not start on this machine: {str(launched[engine]).splitlines()[0]}")
+        return launched[engine]
+
+    yield get
+    for b in launched.values():
+        if not isinstance(b, Exception):
+            b.close()
+
+
+@pytest.fixture(params=list(PLATFORMS))
+def ui(request, browsers, playwright, server):
+    engine, device = PLATFORMS[request.param]
+    options = dict(playwright.devices[device]) if device else {"viewport": {"width": 1280, "height": 800}}
+    ctx = browsers(engine).new_context(**options, service_workers="block")
+    ctx.set_default_timeout(10000)
     page = ctx.new_page()
     page.on("dialog", lambda d: d.accept())
     page.goto(server.url)

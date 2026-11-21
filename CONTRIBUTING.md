@@ -14,7 +14,7 @@ Thanks for helping. A few things keep this project coherent:
 ```sh
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[test]"
-python -m playwright install chromium
+python -m playwright install chromium webkit firefox
 pytest              # everything; add -m "not e2e" for the fast tests only
 lexicon-companion   # run the app at http://localhost:8000
 ```
