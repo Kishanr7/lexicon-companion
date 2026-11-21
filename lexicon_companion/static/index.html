@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lexicon</title>
+  <meta name="description" content="Save the words you meet in your books, with the sentence where you met them.">
+  <meta name="theme-color" content="#1f4d3a" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14211b" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Lexicon">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.0">
+</head>
+<body>
+  <div id="sync-banner" class="banner" hidden></div>
+  <main id="view" tabindex="-1" aria-live="polite"></main>
+  <nav class="tabs" aria-label="Main">
+    <a href="#/" data-tab="capture"><span aria-hidden="true">＋</span>Save</a>
+    <a href="#/words" data-tab="words"><span aria-hidden="true">≡</span>Words</a>
+    <a href="#/books" data-tab="books"><span aria-hidden="true">▤</span>Books</a>
+    <a href="#/more" data-tab="more"><span aria-hidden="true">⋯</span>More</a>
+  </nav>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <noscript>Lexicon needs JavaScript to run.</noscript>
+  <script type="module" src="/static/app.js?v=0.1.0"></script>
+</body>
+</html>
