@@ -1,0 +1,156 @@
+# Decisions
+
+Significant technical choices and the reasons for them. Newest last. Each entry says
+what was decided, why, and what was given up.
+
+---
+
+## 1. Python + FastAPI + SQLite on the server (v0.1)
+
+**Decision.** A small Python web app (FastAPI, served by uvicorn) storing everything in
+one SQLite file.
+
+**Why.**
+- *Easy to self-host* (rule 8): one process, one data file, no database server. `pip
+  install .` or `docker compose up` and it runs. Back up by copying one file.
+- SQLite is in Python's standard library: no native build step on Windows, macOS or a
+  Raspberry Pi. It is far faster than this app will ever need (see the 1,000-word
+  performance test: every page answers in a few milliseconds).
+- Python is the natural home for later steps: speech-to-text (v0.4), language
+  processing and AI APIs (v0.3–v0.6) all have first-class Python libraries.
+- FastAPI validates request bodies and comes with a test client, which keeps the API
+  layer thin and the integration tests fast.
+
+**Given up.** A single-language JavaScript stack. Multi-user hosting at scale (SQLite
+handles one person or a household easily, which is the target).
+
+## 2. Plain JavaScript front end, no build step
+
+**Decision.** The UI is one HTML page, one CSS file and one ES-module JavaScript file,
+served as static files. No framework, no bundler, no `node_modules`.
+
+**Why.** Self-hosters and contributors need only Python. Nothing to compile, nothing
+to keep up to date. The UI has five screens; a framework would add more weight than it
+saves. All user and dictionary text is inserted with `textContent` (via a tiny `h()`
+helper), never `innerHTML`, so pasted text can't run as code (tested).
+
+**Given up.** Component reuse and type checking a framework/TypeScript would give.
+Revisit if the UI grows a lot in v0.3+.
+
+## 3. Data model: sources, words, senses, encounters
+
+```
+sources ──< encounters >── words ──< senses
+                 └──────────(sense_id)───┘
+```
+
+- **sources**: where a word was met. `kind` is `book` today; conversations, emails and
+  meetings (v0.5, v0.6) become new kinds, not new tables.
+- **words**: one row per word, identified by `key` (cleaned and casefolded, accents
+  kept). `headword` is how it's shown. Pronunciation lives here.
+- **senses**: meanings the user has kept for a word, copied from the dictionary or
+  written by them (`origin`). Copied, so they survive the dictionary changing or going
+  offline.
+- **encounters**: one meeting with a word: the exact sentence, the page, the form met in
+  the text (`ameliorated` for the word *ameliorate*), and the sense that fits *that*
+  sentence (rule 4). A word met three times keeps three encounters (rule 2).
+
+**Why meanings sit on encounters.** The same word can mean different things in
+different books. Keeping the chosen sense per encounter is what rule 4 asks for, and it
+is what the v0.2 "guess before reveal" needs: the guess will be stored against an
+encounter and compared with that encounter's sense.
+
+**Designed for later steps without rewrites.** Each future step adds tables that point
+at what exists: `guesses (encounter_id, guess, …)` and `reviews (word_id, due_at, …)`
+for v0.2; `attempts (word_id, kind = written|spoken, text, feedback, …)` for v0.3–v0.4;
+new `sources.kind` values for v0.5–v0.6. The schema is built by numbered migrations
+(`PRAGMA user_version`), so an existing database upgrades in place.
+
+**Deleting.** A word exists only because it was met somewhere (rule 1), so deleting the
+last encounter of a word deletes the word, and deleting a book deletes its encounters
+and any word only met in that book. The UI says exactly what will go before it goes.
+
+## 4. "Same word" = same cleaned key; inflections are *suggested*, never merged silently
+
+**Decision.** `Obdurate`, `obdurate`, `"obdurate,"` and ` obdurate ` are one word:
+the key strips surrounding punctuation and whitespace, straightens curly quotes and
+odd hyphens, removes soft hyphens and zero-width characters, and casefolds. Accents
+count (*résumé* ≠ *resume*), but an accent-free match is offered as a suggestion.
+
+Inflections (*ameliorated*, *obdurately*) are found by simple English suffix rules and
+offered to the user: "You saved *ameliorate*. Same word in another form? Yes, add it."
+When a new word isn't in the dictionary, its base form is tried and the user can save
+under it. Wrongly merged words can be fixed with **Merge**.
+
+**Why.** Automatic lemmatising is wrong often enough (*number* → *numb*) that it would
+corrupt the user's list without them noticing. A one-tap suggestion is fast and always
+right. No language-model or NLP dependency is needed in free mode (rule 5).
+
+## 5. Dictionary: Free Dictionary API, cached, always optional
+
+**Decision.** Default provider is <https://dictionaryapi.dev> (no key, no account). It
+returns part of speech, every sense with examples, phonetics and an audio link.
+Successful lookups are cached forever in the local database; "not found" for three
+days; errors never. `LEXICON_DICTIONARY=off` disables lookups completely.
+
+**Privacy.** Only the looked-up word is sent: no sentence, book, user or identifier.
+Pronunciation audio is fetched by the browser from the dictionary's audio host only
+when the user taps Listen. This is stated in the app and the README.
+
+**Failure handling.** Timeouts (3 s connect, 6 s read), network errors and malformed
+replies all become an `error` status. The save screen then says so and opens "write
+your own meaning"; a word can also be saved with no meaning and given one later.
+
+**Given up.** A bundled offline dictionary (e.g. WordNet): tens of megabytes and less
+useful definitions. Could be added later as another provider.
+
+## 6. Offline saving: a client-side outbox with idempotent saves
+
+**Decision.** Every save is first written to an outbox in the browser's `localStorage`,
+then sent. If the phone is offline the save waits and is retried when the connection
+returns (and every 20 s). A banner shows what is waiting. Each save carries a random
+`client_id`; the server stores it with a unique constraint and returns the first save
+for a repeat, so double taps, retries and re-syncs never create duplicates. If the
+server refuses a queued save (e.g. its book was deleted meanwhile), it stays in the
+outbox and is shown under **More** to retry or discard. Nothing is ever dropped
+silently.
+
+The half-typed form is also kept in `localStorage`, so going back, switching tabs or
+refreshing doesn't lose it.
+
+**Why localStorage, not IndexedDB.** The outbox is small (a few saves), synchronous
+access is simpler and well supported, and it works even where service workers don't
+(plain-HTTP LAN addresses, see 7).
+
+## 7. Installable PWA; HTTPS is the self-hoster's choice
+
+**Decision.** Web app manifest, icons and a network-first service worker that caches
+only the app shell (never data). Browsers allow service workers and home-screen install
+only on HTTPS or `localhost`. The app itself serves plain HTTP; the README documents
+two simple ways to get HTTPS on a phone (Tailscale `serve`, or Caddy).
+
+**Why.** Bundling certificate management would make setup harder for everyone. Over
+plain HTTP on a LAN the app still works fully, including offline saving (decision 6);
+only home-screen install and opening with no connection need HTTPS.
+
+## 8. Testing: pytest for everything, Playwright for the real UI
+
+- **Unit**: text cleaning and matching, dictionary parsing and failure modes.
+- **Integration**: every v0.1 user story through the HTTP API into SQLite, plus failure
+  paths and the edge cases in CLAUDE.md §5.2.
+- **End-to-end**: Playwright drives Chromium against a real server, every test at a
+  Pixel 7 profile and at desktop size, including offline/online and double taps.
+- **Performance**: 1,000 words, each page and a save within 250 ms (actual: 3–12 ms).
+- Tests use a fixture dictionary file, so they never touch the network.
+- One command: `pytest`. CI runs it on Linux, Windows and macOS with Python 3.10 and
+  3.13, and boots the Docker image.
+
+## 9. No sign-in in v0.1
+
+**Decision.** The app has no accounts or password. It listens on `127.0.0.1` by
+default; `LEXICON_HOST=0.0.0.0` exposes it to the local network.
+
+**Why.** It is a single-user, self-hosted tool and rule 6 forbids required accounts.
+Anyone who can reach the port can read and change the data, so the README says to
+expose it only on a trusted network or through a private network such as Tailscale.
+An optional access password for servers on the open internet is tracked as an issue.
