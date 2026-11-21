@@ -1,0 +1,936 @@
+// lexicon-companion front end. Plain JavaScript modules, no build step.
+// All text from the user or the dictionary goes into the page with textContent (via h()),
+// never innerHTML, so nothing pasted from a book can run as code.
+
+const VERSION = "0.1.0";
+const OUTBOX_KEY = "lc.outbox.v1";
+const DRAFT_KEY = "lc.draft.v1";
+
+// ---------------------------------------------------------------------------------
+// Small helpers
+
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+    else if (k === "value") el.value = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+const $view = () => document.getElementById("view");
+
+function uid() {
+  if (crypto.randomUUID) return crypto.randomUUID().replace(/-/g, "");
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function store(key, value) {
+  try {
+    if (value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch (_) { /* private mode or full: nothing we can do */ }
+}
+function load(key, fallback) {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? JSON.parse(v) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+let toastTimer;
+function toast(message, ms = 3500) {
+  const t = document.getElementById("toast");
+  t.textContent = message;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), ms);
+}
+
+function fmtDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+function where(page, title) {
+  return [page ? `p.${page}` : null, title ? `${title}` : null].filter(Boolean).join(" of ");
+}
+
+// Show the word inside its sentence. Tries the exact form, then a stem (ameliorat-).
+function highlight(sentence, form) {
+  const span = h("span", { class: "sentence" });
+  const plain = (s) => s.replace(/[‘’ʼ]/g, "'").toLowerCase();
+  const text = plain(sentence);
+  let target = plain(form || "").trim();
+  let idx = target ? text.indexOf(target) : -1;
+  let len = target.length;
+  if (idx < 0 && target.length >= 5 && !target.includes(" ")) {
+    const stem = target.slice(0, Math.max(4, target.length - 3));
+    const m = new RegExp(`(^|[^\\p{L}])(${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\p{L}*)`, "u").exec(text);
+    if (m) { idx = m.index + m[1].length; len = m[2].length; }
+  }
+  if (idx < 0) { span.textContent = sentence; return span; }
+  span.append(sentence.slice(0, idx), h("mark", {}, sentence.slice(idx, idx + len)), sentence.slice(idx + len));
+  return span;
+}
+
+// ---------------------------------------------------------------------------------
+// Talking to the server
+
+class ApiError extends Error {
+  constructor(status, data) {
+    super((data && data.error) || `Something went wrong (${status}).`);
+    this.status = status;
+    this.data = data || {};
+  }
+}
+class OfflineError extends Error {
+  constructor() { super("No connection to the app's server."); }
+}
+
+async function api(method, path, body, { timeout = 15000 } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout);
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      signal: ctrl.signal,
+    });
+  } catch (e) {
+    throw new OfflineError();
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.status === 204) return null;
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* not JSON */ }
+  if (!res.ok) {
+    if (res.status === 422 && data && Array.isArray(data.detail)) {
+      data = { error: "Some of the details are not valid. Please check and try again." };
+    }
+    if (res.status >= 500 || res.status === 502 || res.status === 503) throw new OfflineError();
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------------------------
+// Offline outbox: every save goes here first, so nothing is lost if the phone drops
+// its connection mid-save. Each save carries a client_id, so sending it twice is safe.
+
+const outbox = {
+  items() { return load(OUTBOX_KEY, []); },
+  put(items) { store(OUTBOX_KEY, items); updateBanner(); },
+  add(payload) {
+    const items = this.items().filter((i) => i.payload.client_id !== payload.client_id);
+    items.push({ payload, queued_at: new Date().toISOString(), error: null });
+    this.put(items);
+  },
+  remove(clientId) { this.put(this.items().filter((i) => i.payload.client_id !== clientId)); },
+  markError(clientId, message) {
+    this.put(this.items().map((i) => (i.payload.client_id === clientId ? { ...i, error: message } : i)));
+  },
+};
+
+let flushing = null;
+function flushOutbox() {
+  if (!flushing) flushing = doFlush().finally(() => (flushing = null));
+  return flushing;
+}
+async function doFlush() {
+  const results = {};
+  for (const item of outbox.items()) {
+    if (item.error) continue; // needs the user's attention
+    try {
+      results[item.payload.client_id] = await api("POST", "/api/encounters", item.payload);
+      outbox.remove(item.payload.client_id);
+    } catch (e) {
+      if (e instanceof OfflineError) break;
+      outbox.markError(item.payload.client_id, e.message);
+      results[item.payload.client_id] = e;
+    }
+  }
+  updateBanner();
+  return results;
+}
+
+function updateBanner() {
+  const b = document.getElementById("sync-banner");
+  if (!b) return;
+  const items = outbox.items();
+  const failed = items.filter((i) => i.error).length;
+  const waiting = items.length - failed;
+  const parts = [];
+  if (waiting) parts.push(`${waiting} ${waiting === 1 ? "save is" : "saves are"} on this phone, waiting to sync.`);
+  if (failed) parts.push(`${failed} ${failed === 1 ? "save needs" : "saves need"} your attention.`);
+  b.replaceChildren();
+  if (!parts.length) { b.hidden = true; return; }
+  b.append(parts.join(" "), " ", h("a", { href: "#/more" }, "Details"));
+  b.hidden = false;
+}
+
+window.addEventListener("online", () => flushOutbox().then(() => route()));
+setInterval(() => { if (outbox.items().some((i) => !i.error)) flushOutbox(); }, 20000);
+
+// ---------------------------------------------------------------------------------
+// Router
+
+const routes = [
+  [/^#?\/?$/, "capture", viewCapture],
+  [/^#\/words$/, "words", viewWords],
+  [/^#\/words\/(\d+)$/, "words", viewWord],
+  [/^#\/books$/, "books", viewBooks],
+  [/^#\/books\/(\d+)$/, "books", viewBook],
+  [/^#\/more$/, "more", viewMore],
+];
+
+let renderSeq = 0;
+async function route() {
+  const hash = (location.hash || "#/").split("?")[0];
+  const seq = ++renderSeq;
+  for (const [re, tab, fn] of routes) {
+    const m = re.exec(hash);
+    if (!m) continue;
+    document.querySelectorAll(".tabs a").forEach((a) =>
+      a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+    const view = $view();
+    try {
+      const node = await fn(...m.slice(1).map(Number));
+      if (seq !== renderSeq) return; // a newer navigation won
+      view.replaceChildren(node);
+    } catch (e) {
+      if (seq !== renderSeq) return;
+      view.replaceChildren(errorView(e));
+    }
+    return;
+  }
+  location.hash = "#/";
+}
+
+function errorView(e) {
+  if (e instanceof OfflineError) {
+    return h("div", { class: "empty" },
+      h("p", {}, "You're offline, so this page can't load right now."),
+      h("p", {}, "Saving words still works: they wait on this phone and sync when you're back online."),
+      h("p", {}, h("a", { href: "#/" }, "Save a word")));
+  }
+  if (e instanceof ApiError && e.status === 404) {
+    return h("div", { class: "empty" }, h("p", {}, e.message), h("p", {}, h("a", { href: "#/words" }, "Back to your words")));
+  }
+  return h("div", { class: "empty" }, h("p", {}, e.message || "Something went wrong."), h("button", { onclick: route }, "Try again"));
+}
+
+window.addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+
+// ---------------------------------------------------------------------------------
+// Save a word (the screen used most, one-handed, with a book in the other hand)
+
+async function getCurrent() {
+  try {
+    const r = await api("GET", "/api/current-source");
+    store("lc.current", r.source);
+    return r.source;
+  } catch (e) {
+    if (e instanceof OfflineError) return load("lc.current", null);
+    throw e;
+  }
+}
+
+async function viewCapture() {
+  const current = await getCurrent();
+  if (!current) return firstBookView();
+
+  const saved = load(DRAFT_KEY, null);
+  const draft = saved && saved.source_id === current.id ? saved
+    : { word: "", sentence: "", page: current.last_page || "", client_id: uid(), source_id: current.id };
+  draft.client_id = draft.client_id || uid();
+  // What the user picked for this word; reset whenever the word changes.
+  let pick = draft.pick || null; // {kind:'existing', sense_id} | {kind:'dict', sense} | {kind:'own'}
+  let linkTo = draft.link_to || null; // {id, headword} when "same word as ..." is accepted
+  let baseForm = draft.base_form || null; // dictionary's base form, e.g. ameliorate
+  let lastLookup = null;
+
+  const saveDraft = () => store(DRAFT_KEY, {
+    ...draft, word: word.value, sentence: sentence.value, page: page.value,
+    pick, link_to: linkTo, base_form: baseForm, own: own.value, own_pos: ownPos.value,
+  });
+
+  const word = h("input", { id: "word", name: "word", autocomplete: "off", autocapitalize: "none", autocorrect: "off",
+    spellcheck: "false", enterkeyhint: "next", maxlength: "100", value: draft.word, placeholder: "e.g. obdurate" });
+  const page = h("input", { id: "page", name: "page", inputmode: "numeric", autocomplete: "off", enterkeyhint: "next",
+    maxlength: "20", value: draft.page });
+  const sentence = h("textarea", { id: "sentence", name: "sentence", maxlength: "2000", enterkeyhint: "done",
+    placeholder: "Type or paste the sentence where you met it" });
+  sentence.value = draft.sentence;
+  const own = h("textarea", { id: "own-meaning", name: "own", rows: "2", maxlength: "2000",
+    placeholder: "What it means in this sentence" });
+  own.value = draft.own || "";
+  const ownPos = h("input", { id: "own-pos", name: "own_pos", maxlength: "40", placeholder: "noun, verb, adjective… (optional)",
+    value: draft.own_pos || "" });
+  const ownBox = h("div", { hidden: pick?.kind !== "own" }, h("label", { for: "own-meaning" }, "Your meaning"), own,
+    h("label", { for: "own-pos" }, "Part of speech"), ownPos);
+  const results = h("div", { id: "lookup" });
+  const error = h("div", { class: "field-error", role: "alert" });
+  const saveBtn = h("button", { type: "submit", class: "primary block", id: "save" }, "Save word");
+
+  const updateSaveLabel = () => {
+    saveBtn.textContent = !pick || (pick.kind === "own" && !own.value.trim()) ? "Save without a meaning" : "Save word";
+    if (!word.value.trim()) saveBtn.textContent = "Save word";
+  };
+
+  function choose(newPick, button, { focus = true } = {}) {
+    pick = newPick;
+    results.querySelectorAll(".sense").forEach((b) => b.setAttribute("aria-pressed", b === button ? "true" : "false"));
+    ownBox.hidden = pick?.kind !== "own";
+    if (pick?.kind === "own" && focus) own.focus();
+    updateSaveLabel();
+    saveDraft();
+  }
+
+  function senseButton(s, newPick, extra) {
+    const selected = pick && JSON.stringify(pick) === JSON.stringify(newPick);
+    const b = h("button", { type: "button", class: "sense", "aria-pressed": selected ? "true" : "false" },
+      s.part_of_speech ? h("span", { class: "pos" }, s.part_of_speech) : null, s.definition,
+      s.example ? h("span", { class: "example" }, `“${s.example}”`) : null, extra || null);
+    b.addEventListener("click", () => choose(newPick, b));
+    return b;
+  }
+
+  function renderLookup(r) {
+    results.replaceChildren();
+    if (!r) return;
+    const existing = r.existing;
+    if (existing) {
+      const encs = existing.encounters;
+      const first = encs[0];
+      results.append(h("div", { class: "notice", id: "met-before" },
+        h("strong", {}, `You've met “${existing.headword}” before`), ": ",
+        where(first.page, first.source_title),
+        encs.length > 1 ? ` and ${encs.length - 1} more time${encs.length > 2 ? "s" : ""}` : "", ". ",
+        h("a", { href: `#/words/${existing.id}` }, "See all")));
+      if (existing.senses.length) {
+        results.append(h("h2", {}, "Meanings you chose before"));
+        const ul = h("div", { class: "senses" });
+        for (const s of existing.senses) ul.append(senseButton(s, { kind: "existing", sense_id: s.id }));
+        results.append(ul);
+      }
+    } else if (r.similar.length) {
+      const sim = r.similar[0];
+      const yes = h("button", { type: "button", class: "link", id: "link-similar" },
+        linkTo ? `✓ Adding to “${sim.headword}”` : `Yes, add it to “${sim.headword}”`);
+      yes.addEventListener("click", () => {
+        linkTo = linkTo ? null : sim;
+        renderLookup(lastLookup);
+        saveDraft();
+      });
+      results.append(h("div", { class: "notice", id: "similar" },
+        "You saved ", h("a", { href: `#/words/${sim.id}` }, sim.headword), ". Same word in another form? ", yes));
+    }
+
+    const d = r.dictionary;
+    if (!existing && !linkTo && d.status === "ok" && d.matched && d.matched.toLowerCase() !== r.key) {
+      const toggle = h("input", { type: "checkbox", id: "use-base", checked: baseForm === d.matched || baseForm === null });
+      if (baseForm === null) baseForm = d.matched;
+      toggle.addEventListener("change", () => { baseForm = toggle.checked ? d.matched : ""; saveDraft(); });
+      results.append(h("label", { class: "notice", for: "use-base", style: "font-weight:400;display:flex;gap:8px;align-items:center" },
+        toggle, h("span", {}, `Save as “${d.matched}” (the form in your book, “${r.word}”, is kept with the sentence)`)));
+    }
+
+    if (d.status === "ok") {
+      const entry = d.entries[0];
+      const all = d.entries.flatMap((e) => e.senses.map((s) => ({ ...s, _phonetic: e.phonetic, _audio: e.audio_url })));
+      const phon = d.entries.map((e) => e.phonetic).find(Boolean);
+      results.append(h("h2", {}, existing ? "Dictionary meanings" : "Which meaning fits your sentence?",
+        phon ? h("span", { class: "phonetic" }, `  ${phon}`) : null));
+      const ul = h("div", { class: "senses", id: "dict-senses" });
+      const shown = 6;
+      all.forEach((s, i) => {
+        const b = senseButton(s, { kind: "dict", sense: { part_of_speech: s.part_of_speech, definition: s.definition, example: s.example } });
+        if (i >= shown) b.hidden = true;
+        ul.append(b);
+      });
+      results.append(ul);
+      if (all.length > shown) {
+        const more = h("button", { type: "button", class: "link" }, `Show all ${all.length} meanings`);
+        more.addEventListener("click", () => { ul.querySelectorAll(".sense").forEach((b) => (b.hidden = false)); more.remove(); });
+        results.append(more);
+      }
+      results.dataset.phonetic = phon || "";
+      results.dataset.audio = d.entries.map((e) => e.audio_url).find(Boolean) || "";
+      void entry;
+    } else if (d.status === "not_found") {
+      results.append(h("div", { class: "notice warn", id: "dict-status" },
+        h("strong", {}, "Not in the dictionary. "), "Write the meaning in your own words below."));
+    } else if (d.status === "off") {
+      results.append(h("div", { class: "notice", id: "dict-status" }, "Dictionary lookups are off. Write the meaning in your own words."));
+    } else {
+      results.append(h("div", { class: "notice warn", id: "dict-status" },
+        h("strong", {}, "Couldn't reach the dictionary. "),
+        "You can still save: write your own meaning, or save now and add the meaning later."));
+    }
+    if (r.contains_word === false) {
+      results.append(h("div", { class: "notice warn", id: "not-in-sentence" },
+        h("strong", {}, "Check the sentence: "), `it doesn't seem to contain “${r.word}”.`));
+    }
+    const ownBtn = h("button", { type: "button", class: "sense", id: "write-own", "aria-pressed": pick?.kind === "own" ? "true" : "false" },
+      "✎ Write my own meaning");
+    ownBtn.addEventListener("click", () => choose({ kind: "own" }, ownBtn));
+    results.append(ownBtn);
+    // Open "your meaning" when there is nothing to pick, but never move the cursor:
+    // the user may still be typing the sentence.
+    if (d.status !== "ok" && !existing?.senses.length && !pick) choose({ kind: "own" }, ownBtn, { focus: false });
+    updateSaveLabel();
+  }
+
+  let lookupSeq = 0;
+  let lookedUp = "";
+  async function doLookup(force = false) {
+    const term = word.value.trim();
+    if (!term || (term === lookedUp && !force)) return;
+    lookedUp = term;
+    const seq = ++lookupSeq;
+    results.replaceChildren(h("div", { class: "spinner" }, "Looking up…"));
+    try {
+      const r = await api("GET", `/api/lookup?word=${encodeURIComponent(term)}&sentence=${encodeURIComponent(sentence.value.slice(0, 1500))}`,
+        null, { timeout: 9000 });
+      if (seq !== lookupSeq) return;
+      lastLookup = r;
+      renderLookup(r);
+    } catch (e) {
+      if (seq !== lookupSeq) return;
+      lastLookup = { word: term, key: term.toLowerCase(), existing: null, similar: [], contains_word: null,
+        dictionary: { status: "error", entries: [] } };
+      renderLookup(lastLookup);
+      if (e instanceof ApiError) error.textContent = e.message;
+    }
+  }
+
+  let debounce;
+  word.addEventListener("input", () => {
+    pick = null; linkTo = null; baseForm = null; error.textContent = "";
+    clearTimeout(debounce);
+    if (!word.value.trim()) { results.replaceChildren(); lookedUp = ""; }
+    else debounce = setTimeout(() => doLookup(), 700);
+    saveDraft();
+  });
+  // Tapping Save straight after typing the word must save, not start a lookup: the
+  // lookup would push the button down mid-tap and the tap would be lost.
+  let pressingSave = false;
+  saveBtn.addEventListener("pointerdown", () => { pressingSave = true; setTimeout(() => (pressingSave = false), 800); });
+  word.addEventListener("change", () => { if (!pressingSave) doLookup(); });
+  word.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); page.focus(); doLookup(); } });
+  page.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sentence.focus(); } });
+  for (const el of [page, sentence, own, ownPos]) el.addEventListener("input", () => { saveDraft(); updateSaveLabel(); });
+
+  let busy = false;
+  async function submit(ev) {
+    ev.preventDefault();
+    if (busy) return;
+    clearTimeout(debounce);
+    error.textContent = "";
+    if (!word.value.trim()) { error.textContent = "Please enter the word."; word.focus(); return; }
+    if (!sentence.value.trim()) { error.textContent = "Please add the sentence where you met it."; sentence.focus(); return; }
+    busy = true;
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Saving…";
+    let sense = null;
+    if (pick?.kind === "existing") sense = { sense_id: pick.sense_id };
+    else if (pick?.kind === "dict") sense = { ...pick.sense, origin: "dictionary" };
+    else if (pick?.kind === "own" && own.value.trim()) sense = { definition: own.value, part_of_speech: ownPos.value, origin: "user" };
+    const payload = {
+      client_id: draft.client_id,
+      source_id: current.id,
+      word: word.value,
+      page: page.value,
+      sentence: sentence.value,
+      sense,
+      word_id: linkTo ? linkTo.id : null,
+      headword: lastLookup?.existing || linkTo ? null : baseForm || lastLookup?.headword || null,
+      phonetic: results.dataset.phonetic || "",
+      audio_url: results.dataset.audio || "",
+    };
+    outbox.add(payload);
+    if (flushing) await flushing; // a sync already running may have started before this save
+    const res = await flushOutbox();
+    const r = res[payload.client_id];
+    busy = false;
+    saveBtn.disabled = false;
+    if (r instanceof Error) {
+      outbox.remove(payload.client_id);
+      error.textContent = r.message;
+      updateSaveLabel();
+      return;
+    }
+    const keepPage = page.value;
+    store(DRAFT_KEY, { word: "", sentence: "", page: keepPage, client_id: uid(), source_id: current.id });
+    if (!r) {
+      toast("No connection. Saved on this phone; it will sync by itself.", 5000);
+    } else {
+      const prev = r.previous_encounters;
+      let msg = `Saved “${r.word.headword}”.`;
+      if (prev.length) msg += ` Met before: ${where(prev[0].page, prev[0].source_title)}${prev.length > 1 ? ` (+${prev.length - 1})` : ""}.`;
+      if (r.contains_word === false) msg += " The sentence doesn't seem to contain it — check for a typo.";
+      toast(msg, prev.length || r.contains_word === false ? 6000 : 3500);
+    }
+    $view().replaceChildren(await viewCapture());
+    document.getElementById("word")?.focus();
+  }
+
+  const recent = h("div", { id: "recent" });
+  loadRecent(recent, current.id);
+
+  const form = h("form", { id: "capture", onsubmit: submit, novalidate: true },
+    h("div", { class: "row" },
+      h("div", { class: "grow" }, h("label", { for: "word" }, "Word or phrase"), word),
+      h("div", { class: "page" }, h("label", { for: "page" }, "Page"), page)),
+    h("label", { for: "sentence" }, "Sentence"), sentence,
+    results, ownBox, error, saveBtn);
+
+  const node = h("div", {}, bookBar(current), form, recent);
+  if (draft.word) setTimeout(() => doLookup(), 0);
+  updateSaveLabel();
+  if (!draft.word) setTimeout(() => word.focus({ preventScroll: true }), 0);
+  return node;
+}
+
+async function loadRecent(box, sourceId) {
+  const pending = outbox.items().filter((i) => i.payload.source_id === sourceId);
+  let rows = [];
+  try { rows = await api("GET", `/api/recent?source_id=${sourceId}&limit=5`); } catch (_) { /* offline */ }
+  if (!rows.length && !pending.length) return;
+  const ul = h("ul", { class: "list card", style: "padding:0" });
+  for (const p of pending) {
+    ul.append(h("li", {}, h("a", { class: "item", href: "#/more" },
+      h("div", { class: "head" }, p.payload.word),
+      h("div", { class: "meta" }, p.error ? `Not saved: ${p.error}` : "Waiting to sync"))));
+  }
+  for (const r of rows) {
+    ul.append(h("li", {}, h("a", { class: "item", href: `#/words/${r.word_id}` },
+      h("div", { class: "head" }, r.headword, r.page ? h("span", { class: "muted" }, `  p.${r.page}`) : null),
+      h("div", { class: "def" }, r.definition || h("span", { class: "muted" }, "No meaning chosen yet")))));
+  }
+  box.replaceChildren(h("h2", {}, "Saved from this book"), ul);
+}
+
+function bookBar(current) {
+  const change = h("button", { type: "button", id: "change-book" }, "Change");
+  change.addEventListener("click", () => openBookPicker(current));
+  return h("div", { class: "card book-bar" },
+    h("div", {}, h("div", { class: "muted small" }, "Reading"),
+      h("div", { class: "title", id: "current-book" }, current.title),
+      current.author ? h("div", { class: "muted small" }, current.author) : null),
+    change);
+}
+
+async function openBookPicker(current) {
+  let books;
+  try { books = await api("GET", "/api/sources"); } catch (e) { toast(e.message); return; }
+  const dlg = h("dialog", { id: "book-picker" });
+  const list = h("div", { class: "senses" });
+  for (const b of books) {
+    const btn = h("button", { type: "button", class: "sense", "aria-pressed": b.id === current?.id ? "true" : "false" },
+      h("strong", {}, b.title), b.author ? h("span", { class: "example" }, b.author) : null);
+    btn.addEventListener("click", async () => {
+      try {
+        await api("PUT", "/api/current-source", { source_id: b.id });
+        store(DRAFT_KEY, undefined);
+        dlg.close();
+        route();
+      } catch (e) { toast(e.message); }
+    });
+    list.append(btn);
+  }
+  const cancel = h("button", { type: "button" }, "Cancel");
+  cancel.addEventListener("click", () => dlg.close());
+  dlg.append(h("h1", {}, "Which book are you reading?"), list,
+    h("div", { class: "actions" }, h("a", { class: "button", href: "#/books?new", onclick: () => dlg.close() }, "＋ Add a book"), cancel));
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+function bookForm({ title = "", author = "", submitLabel, onSave }) {
+  const t = h("input", { id: "book-title", name: "title", maxlength: "300", value: title, autocomplete: "off", enterkeyhint: "next" });
+  const a = h("input", { id: "book-author", name: "author", maxlength: "300", value: author, autocomplete: "off" });
+  const err = h("div", { class: "field-error", role: "alert" });
+  const btn = h("button", { type: "submit", class: "primary block" }, submitLabel);
+  let busy = false;
+  const form = h("form", { class: "book-form", novalidate: true }, h("label", { for: "book-title" }, "Title"), t,
+    h("label", { for: "book-author" }, "Author"), a, err, btn);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    if (!t.value.trim()) { err.textContent = "Please enter the title."; t.focus(); return; }
+    busy = true; btn.disabled = true;
+    try { await onSave(t.value, a.value); } catch (ex) { err.textContent = ex.message; } finally { busy = false; btn.disabled = false; }
+  });
+  return form;
+}
+
+function firstBookView() {
+  return h("div", {},
+    h("h1", {}, "What are you reading?"),
+    h("p", { class: "muted" }, "Add the book you're reading now. Every word you save is kept with its sentence, book and page."),
+    bookForm({
+      submitLabel: "Start reading",
+      onSave: async (title, author) => {
+        const b = await createBook(title, author);
+        await api("PUT", "/api/current-source", { source_id: b.id });
+        route();
+      },
+    }));
+}
+
+async function createBook(title, author) {
+  try {
+    return await api("POST", "/api/sources", { title, author });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) return { id: e.data.source_id };
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------------------------
+// Words
+
+async function viewWords() {
+  const params = new URLSearchParams(location.hash.split("?")[1] || "");
+  const q = h("input", { type: "search", id: "word-search", placeholder: "Search your words", value: params.get("q") || "",
+    autocapitalize: "none", autocorrect: "off", spellcheck: "false" });
+  const sort = h("select", { id: "word-sort", "aria-label": "Sort" },
+    h("option", { value: "recent" }, "Recently met"), h("option", { value: "alpha" }, "A–Z"), h("option", { value: "count" }, "Most met"));
+  sort.value = load("lc.sort", "recent");
+  const list = h("ul", { class: "list", id: "word-list" });
+  const count = h("p", { class: "muted", id: "word-count" });
+  let seq = 0;
+  async function refresh() {
+    const my = ++seq;
+    store("lc.sort", sort.value);
+    try {
+      const words = await api("GET", `/api/words?q=${encodeURIComponent(q.value.trim())}&sort=${sort.value}`);
+      if (my !== seq) return;
+      list.replaceChildren(...words.map(wordItem));
+      count.textContent = q.value.trim() ? `${words.length} found` : `${words.length} word${words.length === 1 ? "" : "s"}`;
+      if (!words.length) list.replaceChildren(h("li", { class: "empty" }, q.value.trim() ? "No saved word matches." :
+        h("span", {}, "No words yet. ", h("a", { href: "#/" }, "Save your first word"), ".")));
+    } catch (e) {
+      if (my === seq) list.replaceChildren(errorView(e));
+    }
+  }
+  let t;
+  q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(refresh, 150); });
+  sort.addEventListener("change", refresh);
+  await refresh();
+  return h("div", {}, h("h1", {}, "Your words"), h("div", { class: "row" }, h("div", { class: "grow" }, q), h("div", {}, sort)), count, list);
+}
+
+function wordItem(w) {
+  return h("li", {}, h("a", { class: "item", href: `#/words/${w.id}` },
+    h("div", { class: "head" }, w.headword),
+    w.meaning ? h("div", { class: "def" }, w.meaning) : h("div", { class: "def muted" }, "No meaning chosen yet"),
+    h("div", { class: "meta" }, `Met ${w.encounter_count}×` + (w.source_count > 1 ? ` in ${w.source_count} books` : ""))));
+}
+
+async function viewWord(id) {
+  const w = await api("GET", `/api/words/${id}`);
+  const box = h("div", { id: "word-page" });
+
+  const play = w.audio_url ? h("button", { type: "button", class: "link", "aria-label": "Play pronunciation",
+    onclick: () => new Audio(w.audio_url).play().catch(() => toast("Couldn't play the pronunciation.")) }, "▶ Listen") : null;
+  const header = h("div", {}, h("h1", { id: "headword" }, w.headword),
+    h("p", { class: "phonetic" }, w.phonetic || "", " ", play));
+
+  const editBtn = h("button", { type: "button", id: "edit-word" }, "Edit word");
+  editBtn.addEventListener("click", () => {
+    const hw = h("input", { id: "edit-headword", value: w.headword, maxlength: "100", autocapitalize: "none" });
+    const ph = h("input", { id: "edit-phonetic", value: w.phonetic, maxlength: "300", placeholder: "/ˈɒbdjʊrət/" });
+    const err = h("div", { class: "field-error", role: "alert" });
+    const form = h("form", { class: "card" }, h("label", { for: "edit-headword" }, "Word"), hw,
+      h("label", { for: "edit-phonetic" }, "Pronunciation"), ph, err,
+      h("div", { class: "actions" }, h("button", { type: "submit", class: "primary" }, "Save"),
+        h("button", { type: "button", onclick: route }, "Cancel")));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("PATCH", `/api/words/${id}`, { headword: hw.value, phonetic: ph.value });
+        route();
+      } catch (ex) {
+        err.replaceChildren(ex.message);
+        if (ex instanceof ApiError && ex.status === 409 && ex.data.word_id) {
+          const m = h("button", { type: "button", class: "link", id: "merge-now" }, `Merge into “${ex.data.headword}”`);
+          m.addEventListener("click", () => mergeInto(id, ex.data.word_id));
+          err.append(" ", m);
+        }
+      }
+    });
+    header.replaceWith(form);
+    editBtn.hidden = true;
+    hw.focus();
+  });
+
+  const delBtn = h("button", { type: "button", class: "danger", id: "delete-word" }, "Delete word");
+  delBtn.addEventListener("click", async () => {
+    const n = w.encounters.length;
+    if (!confirm(`Delete “${w.headword}” and ${n === 1 ? "the 1 sentence" : `all ${n} sentences`} where you met it? This can't be undone.`)) return;
+    try { await api("DELETE", `/api/words/${id}`); toast(`Deleted “${w.headword}”.`); location.hash = "#/words"; } catch (e) { toast(e.message); }
+  });
+
+  const mergeBtn = h("button", { type: "button", id: "merge-word" }, "Merge…");
+  mergeBtn.addEventListener("click", async () => {
+    const target = prompt(`Merge “${w.headword}” into which saved word? (e.g. the base form)`);
+    if (!target) return;
+    try {
+      const r = await api("GET", `/api/lookup?word=${encodeURIComponent(target)}`);
+      if (!r.existing) { toast(`You haven't saved “${target}”.`); return; }
+      if (r.existing.id === id) { toast("That's this word."); return; }
+      mergeInto(id, r.existing.id);
+    } catch (e) { toast(e.message); }
+  });
+
+  // Meanings
+  const meanings = h("div", { id: "meanings" });
+  if (!w.senses.length) meanings.append(h("p", { class: "muted" }, "No meaning saved yet."));
+  for (const s of w.senses) meanings.append(senseCard(s));
+  const addMeaning = h("button", { type: "button", id: "add-meaning" }, "＋ Add a meaning");
+  addMeaning.addEventListener("click", () => {
+    addMeaning.replaceWith(senseForm({}, async (data) => { await api("POST", `/api/words/${id}/senses`, { ...data, origin: "user" }); route(); }));
+  });
+
+  // Encounters
+  const encs = h("div", { id: "encounters" });
+  for (const e of w.encounters) encs.append(encounterCard(e, w));
+
+  box.append(header,
+    h("div", { class: "actions" }, editBtn, mergeBtn, delBtn),
+    h("h2", {}, `Where you met it (${w.encounters.length})`), encs,
+    h("h2", {}, "Meanings"), meanings, addMeaning);
+  return box;
+}
+
+async function mergeInto(id, intoId) {
+  if (!confirm("Move every sentence and meaning onto the other word, and remove this one?")) return;
+  try {
+    await api("POST", `/api/words/${id}/merge`, { into_word_id: intoId });
+    toast("Merged.");
+    location.hash = `#/words/${intoId}`;
+  } catch (e) { toast(e.message); }
+}
+
+function senseCard(s) {
+  const card = h("div", { class: "card sense-card" },
+    s.part_of_speech ? h("span", { class: "pos" }, s.part_of_speech) : null, s.definition,
+    s.example ? h("span", { class: "example" }, `“${s.example}”`) : null,
+    h("div", { class: "muted small" }, s.origin === "user" ? "Your own meaning" : "From the dictionary"));
+  const edit = h("button", { type: "button", class: "link" }, "Edit");
+  const del = h("button", { type: "button", class: "link danger" }, "Delete");
+  edit.addEventListener("click", () => card.replaceWith(senseForm(s, async (data) => { await api("PATCH", `/api/senses/${s.id}`, data); route(); })));
+  del.addEventListener("click", async () => {
+    if (!confirm("Delete this meaning? Sentences that used it will have no meaning chosen.")) return;
+    try { await api("DELETE", `/api/senses/${s.id}`); route(); } catch (e) { toast(e.message); }
+  });
+  card.append(h("div", { class: "actions" }, edit, del));
+  return card;
+}
+
+function senseForm(s, onSave) {
+  const d = h("textarea", { id: "sense-def", rows: "2", maxlength: "2000" }); d.value = s.definition || "";
+  const p = h("input", { id: "sense-pos", maxlength: "40", value: s.part_of_speech || "", placeholder: "noun, verb…" });
+  const x = h("input", { id: "sense-example", maxlength: "2000", value: s.example || "" });
+  const err = h("div", { class: "field-error", role: "alert" });
+  const form = h("form", { class: "card" }, h("label", { for: "sense-def" }, "Meaning"), d,
+    h("label", { for: "sense-pos" }, "Part of speech"), p, h("label", { for: "sense-example" }, "Example (optional)"), x, err,
+    h("div", { class: "actions" }, h("button", { type: "submit", class: "primary" }, "Save meaning"), h("button", { type: "button", onclick: route }, "Cancel")));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!d.value.trim()) { err.textContent = "Please write the meaning."; return; }
+    try { await onSave({ definition: d.value, part_of_speech: p.value, example: x.value }); } catch (ex) { err.textContent = ex.message; }
+  });
+  setTimeout(() => d.focus(), 0);
+  return form;
+}
+
+function encounterCard(e, w) {
+  const chosen = w.senses.find((s) => s.id === e.sense_id);
+  const meaningSel = h("select", { "aria-label": "Meaning in this sentence", class: "meaning-select" },
+    h("option", { value: "" }, "— No meaning chosen —"),
+    ...w.senses.map((s) => h("option", { value: String(s.id) }, (s.part_of_speech ? `(${s.part_of_speech}) ` : "") + s.definition)));
+  meaningSel.value = chosen ? String(chosen.id) : "";
+  meaningSel.addEventListener("change", async () => {
+    try {
+      await api("PATCH", `/api/encounters/${e.id}`, meaningSel.value ? { sense: { sense_id: Number(meaningSel.value) } } : { clear_sense: true });
+      toast("Meaning updated.");
+    } catch (ex) { toast(ex.message); }
+  });
+  const card = h("div", { class: "card encounter", "data-id": e.id },
+    h("p", {}, highlight(e.sentence, e.surface_form || w.headword)),
+    h("p", { class: "muted small" }, [where(e.page, e.source_title), fmtDate(e.created_at)].filter(Boolean).join(" · "),
+      e.surface_form && e.surface_form.toLowerCase() !== w.headword.toLowerCase() ? ` · as “${e.surface_form}”` : ""),
+    e.contains_word ? null : h("p", { class: "muted small" }, "⚠ This sentence doesn't seem to contain the word."),
+    w.senses.length ? meaningSel : h("p", { class: "muted small" }, "No meaning chosen yet."));
+  const edit = h("button", { type: "button", class: "link edit-encounter" }, "Edit");
+  const del = h("button", { type: "button", class: "link danger delete-encounter" }, "Delete");
+  edit.addEventListener("click", () => card.replaceWith(encounterForm(e)));
+  del.addEventListener("click", async () => {
+    const last = w.encounters.length === 1;
+    const msg = last ? `This is the only place you met “${w.headword}”. Deleting it deletes the word too. Continue?`
+      : "Delete this sentence? This can't be undone.";
+    if (!confirm(msg)) return;
+    try {
+      const r = await api("DELETE", `/api/encounters/${e.id}`);
+      if (r.word_deleted) { toast(`Deleted “${w.headword}”.`); location.hash = "#/words"; } else route();
+    } catch (ex) { toast(ex.message); }
+  });
+  card.append(h("div", { class: "actions" }, edit, del));
+  return card;
+}
+
+function encounterForm(e) {
+  const s = h("textarea", { id: "edit-sentence", maxlength: "2000" }); s.value = e.sentence;
+  const p = h("input", { id: "edit-page", value: e.page, maxlength: "20", inputmode: "numeric" });
+  const book = h("select", { id: "edit-book" }, h("option", { value: String(e.source_id) }, e.source_title));
+  api("GET", "/api/sources").then((books) => {
+    book.replaceChildren(...books.map((b) => h("option", { value: String(b.id) }, b.title)));
+    book.value = String(e.source_id);
+  }).catch(() => {});
+  const err = h("div", { class: "field-error", role: "alert" });
+  const form = h("form", { class: "card" }, h("label", { for: "edit-sentence" }, "Sentence"), s,
+    h("div", { class: "row" }, h("div", { class: "grow" }, h("label", { for: "edit-book" }, "Book"), book),
+      h("div", { class: "page" }, h("label", { for: "edit-page" }, "Page"), p)), err,
+    h("div", { class: "actions" }, h("button", { type: "submit", class: "primary" }, "Save"), h("button", { type: "button", onclick: route }, "Cancel")));
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      await api("PATCH", `/api/encounters/${e.id}`, { sentence: s.value, page: p.value, source_id: Number(book.value) });
+      route();
+    } catch (ex) { err.textContent = ex.message; }
+  });
+  return form;
+}
+
+// ---------------------------------------------------------------------------------
+// Books
+
+async function viewBooks() {
+  const [books, current] = await Promise.all([api("GET", "/api/sources"), getCurrent()]);
+  const adding = location.hash.includes("?new") || !books.length;
+  const formBox = h("div", { id: "add-book" });
+  const showForm = () => formBox.replaceChildren(bookForm({
+    submitLabel: "Add and start reading",
+    onSave: async (title, author) => {
+      const b = await createBook(title, author);
+      await api("PUT", "/api/current-source", { source_id: b.id });
+      store(DRAFT_KEY, undefined);
+      toast("Book added. You're reading it now.");
+      location.hash = "#/";
+    },
+  }));
+  const addBtn = h("button", { type: "button", class: "primary", id: "new-book" }, "＋ Add a book");
+  addBtn.addEventListener("click", () => { showForm(); addBtn.hidden = true; formBox.querySelector("input")?.focus(); });
+  if (adding) { showForm(); addBtn.hidden = true; }
+  const list = h("ul", { class: "list", id: "book-list" }, ...books.map((b) => h("li", {}, h("a", { class: "item", href: `#/books/${b.id}` },
+    h("div", { class: "head" }, b.title, current && current.id === b.id ? h("span", { class: "muted" }, "  · reading") : null),
+    h("div", { class: "meta" }, [b.author, `${b.word_count} word${b.word_count === 1 ? "" : "s"}`].filter(Boolean).join(" · "))))));
+  if (!books.length) list.append(h("li", { class: "empty" }, "No books yet. Add the one you're reading."));
+  return h("div", {}, h("h1", {}, "Books"), addBtn, formBox, list);
+}
+
+async function viewBook(id) {
+  const [b, current] = await Promise.all([api("GET", `/api/sources/${id}`), getCurrent()]);
+  const header = h("div", {}, h("h1", { id: "book-title-h" }, b.title), b.author ? h("p", { class: "muted" }, b.author) : null,
+    h("p", { class: "muted small" }, `${b.word_count} word${b.word_count === 1 ? "" : "s"} · ${b.encounters.length} saved sentence${b.encounters.length === 1 ? "" : "s"}`));
+  const reading = current && current.id === id;
+  const readBtn = h("button", { type: "button", class: reading ? "" : "primary", id: "read-this", disabled: reading }, reading ? "Reading now" : "Read this book");
+  readBtn.addEventListener("click", async () => {
+    try { await api("PUT", "/api/current-source", { source_id: id }); store(DRAFT_KEY, undefined); location.hash = "#/"; } catch (e) { toast(e.message); }
+  });
+  const editBtn = h("button", { type: "button", id: "edit-book" }, "Edit");
+  editBtn.addEventListener("click", () => {
+    header.replaceWith(bookForm({ title: b.title, author: b.author, submitLabel: "Save book", onSave: async (title, author) => {
+      await api("PATCH", `/api/sources/${id}`, { title, author }); route(); } }));
+    editBtn.hidden = true;
+  });
+  const delBtn = h("button", { type: "button", class: "danger", id: "delete-book" }, "Delete book");
+  delBtn.addEventListener("click", async () => {
+    try {
+      const p = await api("GET", `/api/sources/${id}/delete-preview`);
+      let msg = `Delete “${b.title}”?`;
+      if (p.encounters) {
+        msg += ` Its ${p.encounters} saved sentence${p.encounters === 1 ? "" : "s"} will be deleted.`;
+        if (p.words_only_here) msg += ` ${p.words_only_here} word${p.words_only_here === 1 ? " you only met" : "s you only met"} in this book will be deleted too; words you also met elsewhere keep their other sentences.`;
+      }
+      if (!confirm(msg + " This can't be undone.")) return;
+      await api("DELETE", `/api/sources/${id}`);
+      store(DRAFT_KEY, undefined);
+      toast(`Deleted “${b.title}”.`);
+      location.hash = "#/books";
+    } catch (e) { toast(e.message); }
+  });
+  const list = h("ul", { class: "list", id: "book-words" }, ...b.encounters.map((e) => h("li", {}, h("a", { class: "item", href: `#/words/${e.word_id}` },
+    h("div", { class: "head" }, e.headword, e.page ? h("span", { class: "muted" }, `  p.${e.page}`) : null),
+    h("div", { class: "def" }, e.definition || h("span", { class: "muted" }, "No meaning chosen yet"))))));
+  if (!b.encounters.length) list.append(h("li", { class: "empty" }, "No words saved from this book yet."));
+  return h("div", {}, header, h("div", { class: "actions" }, readBtn, editBtn, delBtn), h("h2", {}, "Words from this book"), list);
+}
+
+// ---------------------------------------------------------------------------------
+// More: export, sync, about
+
+async function viewMore() {
+  let health = null;
+  try { health = await api("GET", "/api/health"); } catch (_) { /* offline */ }
+  const items = outbox.items();
+  const sync = h("div", { id: "sync" });
+  if (items.length) {
+    sync.append(h("h2", {}, "Saves on this phone"));
+    for (const i of items) {
+      const retry = h("button", { type: "button" }, "Try again");
+      retry.addEventListener("click", async () => {
+        outbox.put(outbox.items().map((x) => (x.payload.client_id === i.payload.client_id ? { ...x, error: null } : x)));
+        await flushOutbox(); route();
+      });
+      const discard = h("button", { type: "button", class: "danger" }, "Discard");
+      discard.addEventListener("click", () => {
+        if (!confirm(`Discard the save of “${i.payload.word}”? This can't be undone.`)) return;
+        outbox.remove(i.payload.client_id); route();
+      });
+      sync.append(h("div", { class: "card" }, h("strong", {}, i.payload.word), h("p", { class: "sentence small" }, i.payload.sentence),
+        h("p", { class: "muted small" }, i.error ? `Not saved: ${i.error}` : `Waiting to sync since ${new Date(i.queued_at).toLocaleString()}`),
+        h("div", { class: "actions" }, retry, discard)));
+    }
+  }
+  return h("div", {},
+    h("h1", {}, "More"),
+    sync,
+    h("h2", {}, "Export your data"),
+    h("p", { class: "muted" }, "Your words are yours. Download everything at any time."),
+    h("div", { class: "actions" },
+      h("a", { class: "button", href: "/api/export.csv", download: true, id: "export-csv" }, "Download CSV (spreadsheet)"),
+      h("a", { class: "button", href: "/api/export.json", download: true, id: "export-json" }, "Download JSON (full backup)")),
+    h("h2", {}, "About"),
+    h("p", {}, `lexicon-companion ${VERSION}`),
+    health ? h("p", { class: "muted small" }, `${health.words} words · ${health.encounters} sentences · ${health.sources} books · dictionary: ${health.dictionary}`) : null,
+    h("p", { class: "muted small" }, "Your data stays on your own server. The only thing sent anywhere is a word you look up, to the free dictionary (unless lookups are off). No tracking, no accounts."));
+}
+
+// ---------------------------------------------------------------------------------
+
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+updateBanner();
+flushOutbox();
+route();

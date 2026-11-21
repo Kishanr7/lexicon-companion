@@ -1,0 +1,15 @@
+services:
+  lexicon:
+    build: .
+    image: lexicon-companion
+    ports:
+      - "8000:8000"
+    volumes:
+      - lexicon-data:/data
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped
+
+volumes:
+  lexicon-data:

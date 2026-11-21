@@ -1,0 +1,250 @@
+{
+ "obdurate": [
+  {
+   "word": "obdurate",
+   "phonetic": "/ˈɒbdjʊrət/",
+   "phonetics": [
+    {
+     "text": "/ˈɒbdjʊrət/",
+     "audio": "https://example.invalid/obdurate.mp3"
+    }
+   ],
+   "meanings": [
+    {
+     "partOfSpeech": "adjective",
+     "definitions": [
+      {
+       "definition": "Stubbornly refusing to change one's opinion or course of action.",
+       "example": "he remained obdurate"
+      },
+      {
+       "definition": "Hardened against feelings; unmoved by persuasion or pity."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "obdurately": [
+  {
+   "word": "obdurately",
+   "phonetic": "",
+   "phonetics": [
+    {
+     "text": "",
+     "audio": ""
+    }
+   ],
+   "meanings": [
+    {
+     "partOfSpeech": "adverb",
+     "definitions": [
+      {
+       "definition": "In an obdurate manner."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "ameliorate": [
+  {
+   "word": "ameliorate",
+   "phonetic": "/əˈmiːlɪəreɪt/",
+   "phonetics": [
+    {
+     "text": "/əˈmiːlɪəreɪt/",
+     "audio": ""
+    }
+   ],
+   "meanings": [
+    {
+     "partOfSpeech": "verb",
+     "definitions": [
+      {
+       "definition": "To make (something bad or unsatisfactory) better.",
+       "example": "the reforms ameliorated living conditions"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "set": [
+  {
+   "word": "set",
+   "phonetic": "/sɛt/",
+   "phonetics": [
+    {
+     "text": "/sɛt/",
+     "audio": ""
+    }
+   ],
+   "meanings": [
+    {
+     "partOfSpeech": "verb",
+     "definitions": [
+      {
+       "definition": "Meaning number 1 of set."
+      },
+      {
+       "definition": "Meaning number 2 of set."
+      },
+      {
+       "definition": "Meaning number 3 of set."
+      },
+      {
+       "definition": "Meaning number 4 of set."
+      },
+      {
+       "definition": "Meaning number 5 of set."
+      },
+      {
+       "definition": "Meaning number 6 of set."
+      },
+      {
+       "definition": "Meaning number 7 of set."
+      },
+      {
+       "definition": "Meaning number 8 of set."
+      }
+     ]
+    },
+    {
+     "partOfSpeech": "noun",
+     "definitions": [
+      {
+       "definition": "Noun meaning 1 of set."
+      },
+      {
+       "definition": "Noun meaning 2 of set."
+      },
+      {
+       "definition": "Noun meaning 3 of set."
+      },
+      {
+       "definition": "Noun meaning 4 of set."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "ad hoc": [
+  {
+   "word": "ad hoc",
+   "phonetic": "/æd ˈhɒk/",
+   "phonetics": [
+    {
+     "text": "/æd ˈhɒk/",
+     "audio": ""
+    }
+   ],
+   "meanings": [
+    {
+     "partOfSpeech": "adjective",
+     "definitions": [
+      {
+       "definition": "Created or done for a particular purpose as necessary."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "raison d'être": [
+  {
+   "word": "raison d'être",
+   "phonetic": "",
+   "phonetics": [
+    {
+     "text": "",
+     "audio": ""
+    }
+   ],
+   "meanings": [
+    {
+     "partOfSpeech": "noun",
+     "definitions": [
+      {
+       "definition": "The most important reason or purpose for someone or something's existence."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "well-known": [
+  {
+   "word": "well-known",
+   "phonetic": "",
+   "phonetics": [
+    {
+     "text": "",
+     "audio": ""
+    }
+   ],
+   "meanings": [
+    {
+     "partOfSpeech": "adjective",
+     "definitions": [
+      {
+       "definition": "Known widely or thoroughly."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "résumé": [
+  {
+   "word": "résumé",
+   "phonetic": "",
+   "phonetics": [
+    {
+     "text": "",
+     "audio": ""
+    }
+   ],
+   "meanings": [
+    {
+     "partOfSpeech": "noun",
+     "definitions": [
+      {
+       "definition": "A summary of one's career."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "laconic": [
+  {
+   "word": "laconic",
+   "phonetic": "/ləˈkɒnɪk/",
+   "phonetics": [
+    {
+     "text": "/ləˈkɒnɪk/",
+     "audio": ""
+    }
+   ],
+   "meanings": [
+    {
+     "partOfSpeech": "adjective",
+     "definitions": [
+      {
+       "definition": "Using very few words."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "__errors__": [
+  "flaky"
+ ],
+ "__slow__": [
+  "sluggish"
+ ],
+ "__slow_seconds__": 2
+}

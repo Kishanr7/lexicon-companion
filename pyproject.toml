@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lexicon-companion"
+dynamic = ["version"]
+description = "A self-hosted English companion built on the words you meet in your own books."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "httpx>=0.27,<1",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest==9.2.0",
+    "pytest-playwright==0.10.0",
+    "playwright==1.65.2",
+]
+
+[project.scripts]
+lexicon-companion = "lexicon_companion.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "lexicon_companion.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["lexicon_companion*"]
+
+[tool.setuptools.package-data]
+lexicon_companion = ["static/*", "static/icons/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["e2e: drives the real UI in a browser (Playwright)"]

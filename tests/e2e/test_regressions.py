@@ -1,0 +1,49 @@
+"""Regression tests for bugs found while testing. One test per fix."""
+
+from playwright.sync_api import Page, expect
+
+import pytest
+
+from tests.e2e.conftest import add_first_book
+
+pytestmark = pytest.mark.e2e
+
+
+# Bug: tapping Save right after typing the word started a dictionary lookup on blur,
+# which pushed the Save button down mid-tap, so the tap (and the error message) was lost.
+def test_tapping_save_right_after_typing_the_word_still_submits(ui: Page, server):
+    add_first_book(ui)
+    ui.click("#save")
+    expect(ui.locator("[role=alert]")).to_have_text("Please enter the word.")
+    ui.fill("#word", "laconic")
+    ui.click("#save")
+    expect(ui.locator("[role=alert]")).to_have_text("Please add the sentence where you met it.")
+    assert server.store.counts()["encounters"] == 0
+
+
+
+
+# Bug: when the dictionary answered "not found" (or failed) while the user was already
+# typing the sentence, the app moved the cursor into "Your meaning", so the rest of the
+# sentence was typed into the wrong box.
+def test_unknown_word_does_not_steal_focus_from_the_sentence(ui: Page, server):
+    add_first_book(ui)
+    ui.fill("#word", "snollygoster")
+    ui.click("#sentence")  # leaving the word field starts the lookup
+    expect(ui.locator("#dict-status")).to_contain_text("Not in the dictionary")
+    ui.keyboard.type("The mayor was a snollygoster.")
+    expect(ui.locator("#sentence")).to_have_value("The mayor was a snollygoster.")
+    expect(ui.locator("#own-meaning")).to_have_value("")
+
+
+
+# Bug (bug bash): a word typed with a capital because it began the sentence was saved
+# capitalised ("Ameliorated"), unlike the dictionary and the rest of the list.
+def test_word_capitalised_at_sentence_start_is_saved_lowercase(ui: Page, server):
+    add_first_book(ui)
+    ui.fill("#word", "Laconic")
+    ui.locator("#word").dispatch_event("change")
+    ui.fill("#sentence", "Laconic as ever, he nodded.")
+    ui.locator("#dict-senses .sense").first.click()
+    ui.click("#save")
+    expect(ui.locator("#toast")).to_contain_text("Saved “laconic”")
