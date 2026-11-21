@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__
+from .auth import COOKIE, COOKIE_AGE, OPEN_PATHS, Auth
 from .dictionary import Lookup, Provider, lookup_with_inflections, make_provider
 from .store import Conflict, Invalid, NotFound, Store
 from .text import clean_word, sentence_contains, word_key
@@ -66,6 +67,10 @@ class WordPatch(BaseModel):
     phonetic: str | None = None
 
 
+class LoginIn(BaseModel):
+    password: str | None = None
+
+
 class MergeIn(BaseModel):
     into_word_id: int
 
@@ -79,11 +84,52 @@ def _csv_safe(value) -> str:
     return "'" + text if text.startswith(_FORMULA_START) else text
 
 
-def create_app(store: Store, dictionary: Provider | str = "free") -> FastAPI:
+def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | None = None) -> FastAPI:
     provider = make_provider(dictionary) if isinstance(dictionary, str) else dictionary
     app = FastAPI(title="lexicon-companion", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.store = store
     app.state.dictionary = provider
+    auth = auth or Auth(None)
+
+    @app.middleware("http")
+    async def require_sign_in(request: Request, call_next):
+        path = request.url.path
+        if auth.required and path.startswith("/api/") and path not in OPEN_PATHS:
+            if not auth.valid(request.cookies.get(COOKIE)):
+                return JSONResponse({"error": "Please sign in.", "sign_in": True}, status_code=401)
+        return await call_next(request)
+
+    # -- sign in (only when a password is set) ----------------------------------------
+
+    @app.get("/api/ping")
+    def ping():
+        return {"ok": True}
+
+    @app.get("/api/session")
+    def session(request: Request):
+        return {"password_required": auth.required, "signed_in": auth.valid(request.cookies.get(COOKIE))}
+
+    @app.post("/api/login")
+    def login(body: LoginIn, request: Request):
+        if not auth.required:
+            return {"signed_in": True}
+        ip = request.client.host if request.client else "?"
+        if auth.locked(ip):
+            return JSONResponse({"error": "Too many wrong passwords. Wait 15 minutes and try again."}, status_code=429)
+        if not auth.check_password(body.password or ""):
+            auth.failed(ip)
+            return JSONResponse({"error": "That password isn't right."}, status_code=401)
+        auth.succeeded(ip)
+        response = JSONResponse({"signed_in": True})
+        response.set_cookie(COOKIE, auth.token(), max_age=COOKIE_AGE, httponly=True, samesite="lax",
+                            secure=request.url.scheme == "https", path="/")
+        return response
+
+    @app.post("/api/logout")
+    def logout():
+        response = JSONResponse({"signed_in": False})
+        response.delete_cookie(COOKIE, path="/")
+        return response
 
     @app.exception_handler(NotFound)
     async def _nf(_: Request, exc: NotFound):

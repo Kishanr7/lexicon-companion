@@ -161,7 +161,8 @@ async function doFlush() {
       results[item.payload.client_id] = await api("POST", "/api/encounters", item.payload);
       outbox.remove(item.payload.client_id);
     } catch (e) {
-      if (e instanceof OfflineError) break;
+      // Offline, or signed out: keep the save on the phone and try again later.
+      if (e instanceof OfflineError || needsSignIn(e)) break;
       outbox.markError(item.payload.client_id, e.message);
       results[item.payload.client_id] = e;
     }
@@ -223,7 +224,37 @@ async function route() {
   location.hash = "#/";
 }
 
+function needsSignIn(e) {
+  return e instanceof ApiError && e.status === 401 && e.data.sign_in;
+}
+
+function signInView() {
+  const pw = h("input", { type: "password", id: "password", autocomplete: "current-password", enterkeyhint: "go" });
+  const err = h("div", { class: "field-error", role: "alert" });
+  const btn = h("button", { type: "submit", class: "primary block", id: "sign-in" }, "Sign in");
+  const form = h("form", { novalidate: true }, h("label", { for: "password" }, "Password"), pw, err, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    btn.disabled = true;
+    err.textContent = "";
+    try {
+      await api("POST", "/api/login", { password: pw.value });
+      await flushOutbox();
+      route();
+    } catch (e) {
+      err.textContent = e.message;
+      btn.disabled = false;
+      pw.select();
+    }
+  });
+  setTimeout(() => pw.focus(), 0);
+  return h("div", {}, h("h1", {}, "Sign in"),
+    h("p", { class: "muted" }, "This Lexicon is protected by a password. You'll stay signed in on this device."),
+    form);
+}
+
 function errorView(e) {
+  if (needsSignIn(e)) return signInView();
   if (e instanceof OfflineError) {
     return h("div", { class: "empty" },
       h("p", {}, "You're offline, so this page can't load right now."),
@@ -991,9 +1022,20 @@ async function viewBook(id) {
 // ---------------------------------------------------------------------------------
 // More: export, sync, about
 
+function signOutButton() {
+  const b = h("button", { type: "button", id: "sign-out" }, "Sign out");
+  b.addEventListener("click", async () => {
+    try { await api("POST", "/api/logout"); route(); } catch (e) { toast(e.message); }
+  });
+  return b;
+}
+
 async function viewMore() {
   let health = null;
-  try { health = await api("GET", "/api/health"); } catch (_) { /* offline */ }
+  let session = null;
+  try { [health, session] = await Promise.all([api("GET", "/api/health"), api("GET", "/api/session")]); } catch (e) {
+    if (needsSignIn(e)) throw e;
+  }
   const items = outbox.items();
   const sync = h("div", { id: "sync" });
   if (items.length) {
@@ -1022,6 +1064,7 @@ async function viewMore() {
     h("div", { class: "actions" },
       h("a", { class: "button", href: "/api/export.csv", download: true, id: "export-csv" }, "Download CSV (spreadsheet)"),
       h("a", { class: "button", href: "/api/export.json", download: true, id: "export-json" }, "Download JSON (full backup)")),
+    session?.password_required ? h("div", {}, h("h2", {}, "This device"), signOutButton()) : null,
     h("h2", {}, "About"),
     h("p", {}, `lexicon-companion ${VERSION}`),
     health ? h("p", { class: "muted small" }, `${health.words} words · ${health.encounters} sentences · ${health.sources} books · dictionary: ${health.dictionary}`) : null,
