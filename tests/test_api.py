@@ -417,3 +417,22 @@ def test_app_shell_and_install_files_are_served(client):
 def test_lookup_suggests_the_dictionary_spelling_for_a_new_word(client):
     assert client.get("/api/lookup", params={"word": "Obdurate"}).json()["headword"] == "obdurate"
     assert client.get("/api/lookup", params={"word": "Snollygoster"}).json()["headword"] == "Snollygoster"
+
+
+# Bug (CI on Windows): two saves of the same new word arriving together could both
+# try to create the word; one failed with "UNIQUE constraint failed: words.key".
+def test_simultaneous_saves_of_the_same_new_word_both_succeed(store, book):
+    app = create_app(store, "off")
+    codes = []
+
+    def post(i):
+        with TestClient(app) as c:
+            codes.append(c.post("/api/encounters", json={"word": "Laconic", "sentence": f"Laconic {i}.",
+                                                         "source_id": book["id"], "client_id": f"tap-{i}"}).status_code)
+
+    for _ in range(5):
+        threads = [threading.Thread(target=post, args=(f"{_}-{i}",)) for i in range(8)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+    assert codes and all(c == 201 for c in codes), codes
+    assert store.counts()["words"] == 1 and store.counts()["encounters"] == 40

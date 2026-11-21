@@ -509,6 +509,9 @@ class Store:
         client_id = (client_id or "").strip()[:64] or None
         ts = now()
         with self.connect() as db:
+            # Take the write lock before reading: two saves of the same new word (or the
+            # same client_id) arriving together must not both try to create it.
+            db.execute("BEGIN IMMEDIATE")
             if client_id:
                 dup = db.execute("SELECT id, word_id FROM encounters WHERE client_id=?", (client_id,)).fetchone()
                 if dup:
