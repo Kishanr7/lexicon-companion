@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node (Playwright tooling, if any)
+node_modules/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# User data: never commit a database or an export
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+lexicon-export*.csv
+lexicon-export*.json
+
+# Test and tool output
+test-results/
+playwright-report/
+tmp/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
