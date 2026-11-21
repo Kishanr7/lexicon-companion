@@ -566,8 +566,20 @@ async function viewCapture() {
       updateSaveLabel();
       return;
     }
-    const keepPage = page.value;
-    store(DRAFT_KEY, { word: "", sentence: "", page: keepPage, client_id: uid(), source_id: current.id, page_text: pageText });
+    // Clear the form in place, at once. Rebuilding the screen waited for the network,
+    // and anything typed for the next word in the meantime was wiped.
+    draft.client_id = uid();
+    word.value = ""; sentence.value = ""; own.value = ""; ownPos.value = "";
+    pick = null; linkTo = null; baseForm = null; lastLookup = null; lookedUp = ""; fromPhoto = false;
+    clearTimeout(debounce);
+    lookupSeq++; // ignore a lookup still in flight for the saved word
+    results.replaceChildren();
+    ownBox.hidden = true;
+    saveDraft();
+    updateSaveLabel();
+    if (pageText) renderPage();
+    loadRecent(recent, current.id);
+    word.focus();
     if (!r) {
       toast("No connection. Saved on this phone; it will sync by itself.", 5000);
     } else {
@@ -577,8 +589,6 @@ async function viewCapture() {
       if (r.contains_word === false) msg += " The sentence doesn't seem to contain it — check for a typo.";
       toast(msg, prev.length || r.contains_word === false ? 6000 : 3500);
     }
-    $view().replaceChildren(await viewCapture());
-    document.getElementById("word")?.focus();
   }
 
   const recent = h("div", { id: "recent" });
