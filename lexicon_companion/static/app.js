@@ -425,7 +425,11 @@ async function viewCapture() {
     else debounce = setTimeout(() => doLookup(), 700);
     saveDraft();
   });
-  word.addEventListener("change", () => doLookup());
+  // Tapping Save straight after typing the word must save, not start a lookup: the
+  // lookup would push the button down mid-tap and the tap would be lost.
+  let pressingSave = false;
+  saveBtn.addEventListener("pointerdown", () => { pressingSave = true; setTimeout(() => (pressingSave = false), 800); });
+  word.addEventListener("change", () => { if (!pressingSave) doLookup(); });
   word.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); page.focus(); doLookup(); } });
   page.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sentence.focus(); } });
   for (const el of [page, sentence, own, ownPos]) el.addEventListener("input", () => { saveDraft(); updateSaveLabel(); });
@@ -434,6 +438,7 @@ async function viewCapture() {
   async function submit(ev) {
     ev.preventDefault();
     if (busy) return;
+    clearTimeout(debounce);
     error.textContent = "";
     if (!word.value.trim()) { error.textContent = "Please enter the word."; word.focus(); return; }
     if (!sentence.value.trim()) { error.textContent = "Please add the sentence where you met it."; sentence.focus(); return; }
