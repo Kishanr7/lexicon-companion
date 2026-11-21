@@ -149,3 +149,9 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   text-underline-offset: 3px;
 }
 .page-word:active, .page-word:focus-visible { background: var(--mark); }
+/* keep the photo box small so the sentence and meanings stay in view on a phone */
+#photo-panel { padding: 8px 12px; }
+#photo-status { margin: 0; font-size: .9rem; color: var(--muted); }
+#photo-panel details summary { min-height: 34px; font-size: .9rem; }
+#photo-panel .actions { margin-top: 0; gap: 4px; }
+#photo-panel .actions .link { min-height: 34px; font-size: .9rem; }

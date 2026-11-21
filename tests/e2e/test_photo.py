@@ -80,3 +80,16 @@ def test_a_file_that_is_not_a_picture_shows_an_error(ui: Page, server, tmp_path)
     ui.set_input_files("#photo-input", str(bad))
     expect(ui.locator("#photo-error")).to_be_visible(timeout=OCR_TIMEOUT)
     expect(ui.locator("#word")).to_be_editable()  # saving still works
+
+
+# Bug (bug bash): after a photo the photo box filled much of a phone screen and pushed
+# the meanings out of view, the same problem users hit with the Save button.
+def test_photo_box_stays_small_once_the_sentence_is_found(ui: Page, server, page_photo):
+    add_first_book(ui)
+    ui.fill("#word", "laconic")
+    ui.locator("#word").dispatch_event("change")
+    ui.set_input_files("#photo-input", str(page_photo))
+    expect(ui.locator("#photo-status")).to_contain_text("Found", timeout=OCR_TIMEOUT)
+    box = ui.locator("#photo-panel").bounding_box()
+    viewport = ui.viewport_size
+    assert box["height"] < 0.22 * max(viewport["height"], 700), box
