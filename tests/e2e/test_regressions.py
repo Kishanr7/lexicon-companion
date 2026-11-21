@@ -47,3 +47,35 @@ def test_word_capitalised_at_sentence_start_is_saved_lowercase(ui: Page, server)
     ui.locator("#dict-senses .sense").first.click()
     ui.click("#save")
     expect(ui.locator("#toast")).to_contain_text("Saved “laconic”")
+
+
+# Bug (user report after v0.1.0): the button read "Save without a meaning" until a
+# meaning was tapped. On a phone the meanings can sit below the keyboard, so it looked
+# as if the app could only save words without a meaning.
+def test_save_button_does_not_suggest_meanings_are_missing(ui: Page, server):
+    add_first_book(ui)
+    ui.fill("#word", "laconic")
+    ui.locator("#word").dispatch_event("change")
+    ui.fill("#sentence", "A laconic reply.")
+    expect(ui.locator("#dict-senses .sense").first).to_be_visible()
+    expect(ui.locator("#save")).to_have_text("Save word")
+    expect(ui.locator("#meaning-hint")).to_contain_text("Tap the meaning that fits")
+    ui.locator("#dict-senses .sense").first.click()
+    expect(ui.locator("#meaning-hint")).to_be_hidden()
+
+
+# Bug (found by a flaky test under load): after a save the whole screen was rebuilt
+# only after a network round trip, so typing the next word straight away (easy on a
+# slow phone connection) was wiped by the fresh, empty form.
+def test_typing_right_after_a_save_is_not_wiped(ui: Page, server):
+    add_first_book(ui)
+    ui.route("**/api/current-source", lambda route: (__import__("time").sleep(1.5), route.continue_()))
+    ui.fill("#word", "laconic")
+    ui.fill("#sentence", "A laconic reply.")
+    ui.click("#save")
+    expect(ui.locator("#toast")).to_contain_text("Saved")
+    ui.fill("#word", "obdurate")
+    ui.fill("#sentence", "He remained obdurate.")
+    ui.wait_for_timeout(2000)  # longer than the slowed request
+    expect(ui.locator("#word")).to_have_value("obdurate")
+    expect(ui.locator("#sentence")).to_have_value("He remained obdurate.")

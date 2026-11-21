@@ -51,18 +51,25 @@ def main(argv: list[str] | None = None) -> None:
     from .store import Store
 
     db_path = Path(args.data_dir) / "lexicon.sqlite"
-    app = create_app(Store(db_path), args.dictionary)
+    from .auth import Auth, load_secret
+
+    password = os.environ.get("LEXICON_PASSWORD") or None
+    auth = Auth(password, load_secret(args.data_dir) if password else None)
+    app = create_app(Store(db_path), args.dictionary, auth)
     # flush: the addresses must show at once even when output goes to a log file
     print(f"lexicon-companion {__version__}", flush=True)
     print(f"  data:       {db_path.resolve()}")
     print(f"  dictionary: {args.dictionary}")
+    print(f"  password:   {'on' if password else 'off (anyone who can reach this address can use it)'}")
     print(f"  open:       http://localhost:{args.port}")
     if args.host in ("0.0.0.0", "::"):
         ip = lan_address()
         if ip:
             print(f"  phone:      http://{ip}:{args.port}  (same Wi-Fi; see README for HTTPS)")
     sys.stdout.flush()
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    # proxy_headers: behind a hosting provider's HTTPS proxy, cookies are marked Secure.
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning",
+                proxy_headers=True, forwarded_allow_ips="*")
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ version = { attr = "lexicon_companion.__version__" }
 include = ["lexicon_companion*"]
 
 [tool.setuptools.package-data]
-lexicon_companion = ["static/*", "static/icons/*"]
+lexicon_companion = ["static/*", "static/icons/*", "static/fonts/*", "static/vendor/tesseract/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

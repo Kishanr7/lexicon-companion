@@ -50,3 +50,36 @@ def test_app_works_offline_after_first_visit(browser, server):
     page.reload()
     expect(page.locator("nav.tabs")).to_be_visible()
     ctx.close()
+
+
+def test_password_sign_in_and_signed_out_saves_wait(browsers, tmp_path):
+    from lexicon_companion.auth import Auth
+    from tests.e2e.conftest import Server
+
+    srv = Server(tmp_path, auth=Auth("open sesame"))
+    try:
+        ctx = browsers("chromium").new_context(service_workers="block")
+        page = ctx.new_page()
+        page.goto(srv.url)
+        expect(page.get_by_role("heading", name="Sign in")).to_be_visible()
+        page.fill("#password", "wrong")
+        page.click("#sign-in")
+        expect(page.locator("[role=alert]")).to_have_text("That password isn't right.")
+        page.fill("#password", "open sesame")
+        page.click("#sign-in")
+        add_first_book(page)
+        # signed out (e.g. password changed) while a save waits: it is kept, not lost
+        ctx.clear_cookies()
+        page.fill("#word", "laconic")
+        page.fill("#sentence", "A laconic reply.")
+        page.click("#save")
+        expect(page.locator("#sync-banner")).to_contain_text("waiting to sync")
+        assert srv.store.counts()["encounters"] == 0
+        page.reload()
+        page.fill("#password", "open sesame")
+        page.click("#sign-in")
+        expect(page.locator("#sync-banner")).to_be_hidden()
+        assert srv.store.counts()["encounters"] == 1
+        ctx.close()
+    finally:
+        srv.stop()

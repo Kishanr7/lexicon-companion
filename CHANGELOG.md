@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-22: Photos, calmer colours, password
+
+### Added
+- **Photo of the page:** take or pick a photo, tap the word you looked up, and the word
+  and its sentence are filled in. If you typed the word first, its sentence is found in
+  the photo. Text recognition runs on the device; the photo is never uploaded.
+- Optional password (`LEXICON_PASSWORD`) for hosting the app outside a trusted network.
+  Each device signs in once. Saves made while signed out wait and sync after sign-in.
+- End-to-end tests now run as iPhone Safari, Android Chrome, desktop Chrome, Mac Safari
+  and Firefox, on Linux, Windows and macOS. A checklist for real phones is in
+  `docs/testing.md`.
+
+### Changed
+- Calm "Paper" colours: warm cream page and soft brown-black ink by day, warm charcoal
+  at night, following the system setting.
+- Fonts: Literata for words and sentences, Atkinson Hyperlegible for the interface,
+  bundled with the app.
+
+### Fixed
+- The Save button read "Save without a meaning" until a meaning was tapped, which made
+  it look as if meanings couldn't be saved. It now always says "Save word", with a hint
+  pointing to the meanings.
+- Typing the next word straight after a save could be wiped on a slow connection.
+
 ## [0.1.0] - 2026-11-22: Recognise
 
 ### Added
@@ -37,5 +61,6 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Kishanr7/lexicon-companion/releases/tag/v0.1.0

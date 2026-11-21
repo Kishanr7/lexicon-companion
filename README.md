@@ -27,11 +27,13 @@ What makes it different:
   <img src="docs/media/words.png" width="240" alt="Your words: a searchable list with the chosen meaning and how many times you met each word">
 </p>
 
-## What v0.1 does
+## What it does (v0.1)
 
 - Set the book you're reading (title, author) and switch between books.
 - Save a word in about ten seconds, one-handed: word, page, and the sentence (typed or
   pasted). The page is remembered for the next word.
+- **Or take a photo of the page** and tap the word you looked up: the sentence is
+  filled in for you. The text is read on your phone itself; the photo never leaves it.
 - See dictionary meanings with part of speech and pronunciation, and tap the one that
   fits your sentence. Not in the dictionary, or no connection? Write your own meaning,
   or save now and add it later.
@@ -82,8 +84,24 @@ screen** and open it with no connection, browsers require HTTPS. Two easy ways:
   `https://…ts.net` address on your phone.
 - **Caddy** on a server with a domain: `caddy reverse-proxy --from words.example.com --to localhost:8000`.
 
-There is no sign-in in v0.1, so only expose it on a network you trust (your home Wi-Fi
-or Tailscale), not the open internet.
+With no password set, anyone who can reach the address can use the app, which is fine
+on your home Wi-Fi or Tailscale. **Before putting it anywhere public, set
+`LEXICON_PASSWORD`**: each device then signs in once and stays signed in.
+
+### Host it online
+
+The app is a small always-on server with a database file, so it needs a host with a
+persistent disk. Static hosts such as Netlify or GitHub Pages can't run it. Good fits:
+
+| Host | Rough cost | Notes |
+|---|---|---|
+| [Fly.io](https://fly.io) with a volume | a few dollars a month | Deploys from the Dockerfile; HTTPS included |
+| [Railway](https://railway.app) with a volume | about $5 a month | Deploys from GitHub on every push |
+| Any small VPS (Hetzner, DigitalOcean...) | $4-6 a month | `docker compose up -d` plus Caddy for HTTPS |
+| Oracle Cloud Always Free VM | free | Same as a VPS |
+| Your own PC or a Raspberry Pi + Tailscale | free | Works while that machine is on |
+
+Prices change; check each provider. Whatever you choose, set `LEXICON_PASSWORD`.
 
 ### Settings
 
@@ -95,6 +113,7 @@ All optional, in `.env` or as environment variables (see `.env.example`):
 | `LEXICON_PORT` | `8000` | Port |
 | `LEXICON_DATA_DIR` | `data` | Where the database is kept |
 | `LEXICON_DICTIONARY` | `free` | `free` = Free Dictionary API, `off` = no lookups |
+| `LEXICON_PASSWORD` | *(none)* | Require this password once per device (set it on any public host) |
 
 ## Free mode and AI mode
 
@@ -109,6 +128,9 @@ optional and switch on only when you add your own API key.
 - The only thing that ever leaves it is **the word you look up**, sent to the free
   dictionary, and the pronunciation audio your browser fetches when you tap Listen.
   No sentence, book or identifier is sent. Set `LEXICON_DICTIONARY=off` to send nothing.
+- Photos of pages are read **on your device** (Tesseract, bundled with the app). The
+  photo is never uploaded, not even to your own server; only the sentence you save is.
+- Fonts are bundled too, so no font service sees your visits.
 - No accounts, no analytics, no telemetry.
 - Back up by copying `data/lexicon.sqlite`, or use **More → Download JSON**.
 
@@ -132,13 +154,15 @@ Follow the plan in the [roadmap issues](https://github.com/Kishanr7/lexicon-comp
 ```sh
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[test]"
-python -m playwright install chromium
+python -m playwright install chromium webkit firefox
 pytest
 ```
 
 `pytest` runs everything: unit, integration, performance (1,000 words) and end-to-end
-tests that drive the real UI in Chromium at phone and desktop sizes. The tests never
-touch the network. CI runs them on Linux, Windows and macOS.
+tests that drive the real UI as iPhone Safari, Android Chrome, desktop Chrome, Mac
+Safari and Firefox, including real text recognition from a page image. The tests never
+touch the network. CI runs them on Linux, Windows and macOS. See
+[docs/testing.md](docs/testing.md), including the checklist for real phones.
 
 Design choices and their reasons are in [docs/decisions.md](docs/decisions.md). See
 [CONTRIBUTING.md](CONTRIBUTING.md) to help.

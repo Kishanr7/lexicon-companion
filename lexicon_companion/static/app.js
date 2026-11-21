@@ -2,7 +2,9 @@
 // All text from the user or the dictionary goes into the page with textContent (via h()),
 // never innerHTML, so nothing pasted from a book can run as code.
 
-const VERSION = "0.1.0";
+import { findSentences, readPhoto, splitSentences, tokens } from "./pagetext.js?v=0.1.1";
+
+const VERSION = "0.1.1";
 const OUTBOX_KEY = "lc.outbox.v1";
 const DRAFT_KEY = "lc.draft.v1";
 
@@ -159,7 +161,8 @@ async function doFlush() {
       results[item.payload.client_id] = await api("POST", "/api/encounters", item.payload);
       outbox.remove(item.payload.client_id);
     } catch (e) {
-      if (e instanceof OfflineError) break;
+      // Offline, or signed out: keep the save on the phone and try again later.
+      if (e instanceof OfflineError || needsSignIn(e)) break;
       outbox.markError(item.payload.client_id, e.message);
       results[item.payload.client_id] = e;
     }
@@ -221,7 +224,37 @@ async function route() {
   location.hash = "#/";
 }
 
+function needsSignIn(e) {
+  return e instanceof ApiError && e.status === 401 && e.data.sign_in;
+}
+
+function signInView() {
+  const pw = h("input", { type: "password", id: "password", autocomplete: "current-password", enterkeyhint: "go" });
+  const err = h("div", { class: "field-error", role: "alert" });
+  const btn = h("button", { type: "submit", class: "primary block", id: "sign-in" }, "Sign in");
+  const form = h("form", { novalidate: true }, h("label", { for: "password" }, "Password"), pw, err, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    btn.disabled = true;
+    err.textContent = "";
+    try {
+      await api("POST", "/api/login", { password: pw.value });
+      await flushOutbox();
+      route();
+    } catch (e) {
+      err.textContent = e.message;
+      btn.disabled = false;
+      pw.select();
+    }
+  });
+  setTimeout(() => pw.focus(), 0);
+  return h("div", {}, h("h1", {}, "Sign in"),
+    h("p", { class: "muted" }, "This Lexicon is protected by a password. You'll stay signed in on this device."),
+    form);
+}
+
 function errorView(e) {
+  if (needsSignIn(e)) return signInView();
   if (e instanceof OfflineError) {
     return h("div", { class: "empty" },
       h("p", {}, "You're offline, so this page can't load right now."),
@@ -264,8 +297,10 @@ async function viewCapture() {
   let baseForm = draft.base_form || null; // dictionary's base form, e.g. ameliorate
   let lastLookup = null;
 
+  let pageText = draft.page_text || ""; // text read from a photo of the page
+  let fromPhoto = !!draft.from_photo; // the sentence was filled in from that text
   const saveDraft = () => store(DRAFT_KEY, {
-    ...draft, word: word.value, sentence: sentence.value, page: page.value,
+    ...draft, word: word.value, sentence: sentence.value, page: page.value, page_text: pageText, from_photo: fromPhoto,
     pick, link_to: linkTo, base_form: baseForm, own: own.value, own_pos: ownPos.value,
   });
 
@@ -284,12 +319,96 @@ async function viewCapture() {
   const ownBox = h("div", { hidden: pick?.kind !== "own" }, h("label", { for: "own-meaning" }, "Your meaning"), own,
     h("label", { for: "own-pos" }, "Part of speech"), ownPos);
   const results = h("div", { id: "lookup" });
+
+  // -- photo of the page: read on the device, then tap the word -------------------------
+  const photoInput = h("input", { type: "file", accept: "image/*", id: "photo-input", hidden: true });
+  const photoBtn = h("button", { type: "button", class: "link", id: "photo-btn" }, "📷 From a photo");
+  const photoPanel = h("div", { id: "photo-panel", class: "card", hidden: true });
+  photoBtn.addEventListener("click", () => photoInput.click());
+  photoInput.addEventListener("change", async () => {
+    const file = photoInput.files[0];
+    photoInput.value = "";
+    if (!file) return;
+    photoPanel.hidden = false;
+    const label = h("p", { class: "muted small", id: "photo-progress" }, "Getting the text reader ready…");
+    const bar = h("progress", { max: "1", value: "0" });
+    photoPanel.replaceChildren(label, bar);
+    try {
+      const text = await readPhoto(file, (f, l) => { bar.value = f; label.textContent = l; });
+      if (text.replace(/[^\p{L}]/gu, "").length < 3) throw new Error("No text found in that photo. Try again closer to the page, in good light.");
+      pageText = text;
+      saveDraft();
+      renderPage({ autoPick: true });
+    } catch (e) {
+      photoPanel.replaceChildren(h("p", { class: "field-error", id: "photo-error" }, e.message || "Couldn't read that photo."));
+    }
+  });
+
+  function useSentence(text) {
+    sentence.value = text;
+    fromPhoto = true;
+    saveDraft();
+    updateSaveLabel();
+  }
+
+  function renderPage({ autoPick = false } = {}) {
+    if (!pageText) { photoPanel.hidden = true; photoPanel.replaceChildren(); return; }
+    photoPanel.hidden = false;
+    const w = word.value.trim();
+    const matches = w ? findSentences(pageText, w) : [];
+    let status;
+    if (w && matches.length === 1) {
+      if (autoPick && (!sentence.value.trim() || fromPhoto)) useSentence(matches[0]);
+      status = `Found “${w}” in the photo; the sentence is filled in below.`;
+    } else if (w && matches.length > 1) {
+      status = `“${w}” is in ${matches.length} sentences. Tap the one you read:`;
+    } else if (w) {
+      status = `Couldn't find “${w}” in the photo. Tap the word in the text, or the sentence you read:`;
+    } else {
+      status = "Tap the word you looked up:";
+    }
+    const list = h("div", { class: "page-text", id: "page-text" });
+    for (const text of w && matches.length > 1 ? matches : splitSentences(pageText)) {
+      const p = h("p", { class: "page-sentence sentence" + (sentence.value.trim() === text ? " chosen" : "") });
+      for (const t of tokens(text)) {
+        if (!t.word) { p.append(t.text); continue; }
+        const at = t.text.indexOf(t.word);
+        const b = h("button", { type: "button", class: "page-word" }, t.word);
+        b.addEventListener("click", () => {
+          word.value = t.word;
+          pick = null; linkTo = null; baseForm = null;
+          useSentence(text);
+          doLookup(true);
+        });
+        p.append(t.text.slice(0, at), b, t.text.slice(at + t.word.length));
+      }
+      p.addEventListener("click", (e) => { if (e.target === p) { useSentence(text); renderPage(); } });
+      list.append(p);
+    }
+    const again = h("button", { type: "button", class: "link", id: "photo-again" }, "Another photo");
+    again.addEventListener("click", () => photoInput.click());
+    const clear = h("button", { type: "button", class: "link", id: "photo-clear" }, "Remove");
+    clear.addEventListener("click", () => { pageText = ""; saveDraft(); renderPage(); });
+    photoPanel.replaceChildren(h("p", { id: "photo-status" }, status),
+      h("details", { open: !(w && matches.length === 1) }, h("summary", {}, "Text from the photo"), list),
+      h("div", { class: "actions" }, again, clear));
+  }
   const error = h("div", { class: "field-error", role: "alert" });
   const saveBtn = h("button", { type: "submit", class: "primary block", id: "save" }, "Save word");
 
+  // The button always says "Save word". A hint above it points to the meanings, which
+  // can be hidden below the phone keyboard; saving without one is still allowed.
+  const hint = h("p", { class: "hint", id: "meaning-hint", hidden: true });
+  let busy = false;
   const updateSaveLabel = () => {
-    saveBtn.textContent = !pick || (pick.kind === "own" && !own.value.trim()) ? "Save without a meaning" : "Save word";
-    if (!word.value.trim()) saveBtn.textContent = "Save word";
+    if (!busy) saveBtn.textContent = "Save word";
+    const chosen = pick && (pick.kind !== "own" || own.value.trim());
+    const hasSenses = lastLookup && (lastLookup.dictionary.status === "ok" || lastLookup.existing?.senses.length);
+    if (!word.value.trim() || chosen || !lastLookup) { hint.hidden = true; return; }
+    hint.textContent = hasSenses
+      ? "↑ Tap the meaning that fits your sentence, or save now and choose it later."
+      : "No meaning yet: write your own above, or save now and add it later.";
+    hint.hidden = false;
   };
 
   function choose(newPick, button, { focus = true } = {}) {
@@ -402,8 +521,11 @@ async function viewCapture() {
     const term = word.value.trim();
     if (!term || (term === lookedUp && !force)) return;
     lookedUp = term;
+    if (pageText) renderPage({ autoPick: true });
     const seq = ++lookupSeq;
-    results.replaceChildren(h("div", { class: "spinner" }, "Looking up…"));
+    results.replaceChildren(h("div", { class: "spinner" }, "Looking up meanings…"));
+    lastLookup = null;
+    updateSaveLabel();
     try {
       const r = await api("GET", `/api/lookup?word=${encodeURIComponent(term)}&sentence=${encodeURIComponent(sentence.value.slice(0, 1500))}`,
         null, { timeout: 9000 });
@@ -434,9 +556,9 @@ async function viewCapture() {
   word.addEventListener("change", () => { if (!pressingSave) doLookup(); });
   word.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); page.focus(); doLookup(); } });
   page.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sentence.focus(); } });
+  sentence.addEventListener("input", () => { fromPhoto = false; });
   for (const el of [page, sentence, own, ownPos]) el.addEventListener("input", () => { saveDraft(); updateSaveLabel(); });
 
-  let busy = false;
   async function submit(ev) {
     ev.preventDefault();
     if (busy) return;
@@ -475,8 +597,20 @@ async function viewCapture() {
       updateSaveLabel();
       return;
     }
-    const keepPage = page.value;
-    store(DRAFT_KEY, { word: "", sentence: "", page: keepPage, client_id: uid(), source_id: current.id });
+    // Clear the form in place, at once. Rebuilding the screen waited for the network,
+    // and anything typed for the next word in the meantime was wiped.
+    draft.client_id = uid();
+    word.value = ""; sentence.value = ""; own.value = ""; ownPos.value = "";
+    pick = null; linkTo = null; baseForm = null; lastLookup = null; lookedUp = ""; fromPhoto = false;
+    clearTimeout(debounce);
+    lookupSeq++; // ignore a lookup still in flight for the saved word
+    results.replaceChildren();
+    ownBox.hidden = true;
+    saveDraft();
+    updateSaveLabel();
+    if (pageText) renderPage();
+    loadRecent(recent, current.id);
+    word.focus();
     if (!r) {
       toast("No connection. Saved on this phone; it will sync by itself.", 5000);
     } else {
@@ -486,8 +620,6 @@ async function viewCapture() {
       if (r.contains_word === false) msg += " The sentence doesn't seem to contain it — check for a typo.";
       toast(msg, prev.length || r.contains_word === false ? 6000 : 3500);
     }
-    $view().replaceChildren(await viewCapture());
-    document.getElementById("word")?.focus();
   }
 
   const recent = h("div", { id: "recent" });
@@ -497,10 +629,11 @@ async function viewCapture() {
     h("div", { class: "row" },
       h("div", { class: "grow" }, h("label", { for: "word" }, "Word or phrase"), word),
       h("div", { class: "page" }, h("label", { for: "page" }, "Page"), page)),
-    h("label", { for: "sentence" }, "Sentence"), sentence,
-    results, ownBox, error, saveBtn);
+    h("div", { class: "label-row" }, h("label", { for: "sentence" }, "Sentence"), photoBtn), photoInput, photoPanel, sentence,
+    results, ownBox, hint, error, saveBtn);
 
   const node = h("div", {}, bookBar(current), form, recent);
+  if (pageText) renderPage();
   if (draft.word) setTimeout(() => doLookup(), 0);
   updateSaveLabel();
   if (!draft.word) setTimeout(() => word.focus({ preventScroll: true }), 0);
@@ -889,9 +1022,20 @@ async function viewBook(id) {
 // ---------------------------------------------------------------------------------
 // More: export, sync, about
 
+function signOutButton() {
+  const b = h("button", { type: "button", id: "sign-out" }, "Sign out");
+  b.addEventListener("click", async () => {
+    try { await api("POST", "/api/logout"); route(); } catch (e) { toast(e.message); }
+  });
+  return b;
+}
+
 async function viewMore() {
   let health = null;
-  try { health = await api("GET", "/api/health"); } catch (_) { /* offline */ }
+  let session = null;
+  try { [health, session] = await Promise.all([api("GET", "/api/health"), api("GET", "/api/session")]); } catch (e) {
+    if (needsSignIn(e)) throw e;
+  }
   const items = outbox.items();
   const sync = h("div", { id: "sync" });
   if (items.length) {
@@ -920,6 +1064,7 @@ async function viewMore() {
     h("div", { class: "actions" },
       h("a", { class: "button", href: "/api/export.csv", download: true, id: "export-csv" }, "Download CSV (spreadsheet)"),
       h("a", { class: "button", href: "/api/export.json", download: true, id: "export-json" }, "Download JSON (full backup)")),
+    session?.password_required ? h("div", {}, h("h2", {}, "This device"), signOutButton()) : null,
     h("h2", {}, "About"),
     h("p", {}, `lexicon-companion ${VERSION}`),
     health ? h("p", { class: "muted small" }, `${health.words} words · ${health.encounters} sentences · ${health.sources} books · dictionary: ${health.dictionary}`) : null,
