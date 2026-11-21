@@ -292,11 +292,11 @@ async function viewCapture() {
     if (!word.value.trim()) saveBtn.textContent = "Save word";
   };
 
-  function choose(newPick, button) {
+  function choose(newPick, button, { focus = true } = {}) {
     pick = newPick;
     results.querySelectorAll(".sense").forEach((b) => b.setAttribute("aria-pressed", b === button ? "true" : "false"));
     ownBox.hidden = pick?.kind !== "own";
-    if (pick?.kind === "own") own.focus();
+    if (pick?.kind === "own" && focus) own.focus();
     updateSaveLabel();
     saveDraft();
   }
@@ -390,7 +390,9 @@ async function viewCapture() {
       "✎ Write my own meaning");
     ownBtn.addEventListener("click", () => choose({ kind: "own" }, ownBtn));
     results.append(ownBtn);
-    if (d.status !== "ok" && !existing?.senses.length && !pick) choose({ kind: "own" }, ownBtn);
+    // Open "your meaning" when there is nothing to pick, but never move the cursor:
+    // the user may still be typing the sentence.
+    if (d.status !== "ok" && !existing?.senses.length && !pick) choose({ kind: "own" }, ownBtn, { focus: false });
     updateSaveLabel();
   }
 

@@ -22,3 +22,15 @@ def test_tapping_save_right_after_typing_the_word_still_submits(ui: Page, server
 
 
 
+
+# Bug: when the dictionary answered "not found" (or failed) while the user was already
+# typing the sentence, the app moved the cursor into "Your meaning", so the rest of the
+# sentence was typed into the wrong box.
+def test_unknown_word_does_not_steal_focus_from_the_sentence(ui: Page, server):
+    add_first_book(ui)
+    ui.fill("#word", "snollygoster")
+    ui.click("#sentence")  # leaving the word field starts the lookup
+    expect(ui.locator("#dict-status")).to_contain_text("Not in the dictionary")
+    ui.keyboard.type("The mayor was a snollygoster.")
+    expect(ui.locator("#sentence")).to_have_value("The mayor was a snollygoster.")
+    expect(ui.locator("#own-meaning")).to_have_value("")
