@@ -115,6 +115,7 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
   background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; max-width: calc(100% - 32px);
   z-index: 12; font-size: .95rem;
 }
+.hint { color: var(--muted); font-size: .9rem; margin: 12px 0 0; }
 .field-error { color: var(--danger); font-size: .85rem; margin-top: 4px; }
 .spinner { color: var(--muted); font-size: .9rem; padding: 8px 0; }
 details summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; color: var(--accent); font-weight: 600; }

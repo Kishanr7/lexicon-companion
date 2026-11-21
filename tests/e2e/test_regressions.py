@@ -47,3 +47,18 @@ def test_word_capitalised_at_sentence_start_is_saved_lowercase(ui: Page, server)
     ui.locator("#dict-senses .sense").first.click()
     ui.click("#save")
     expect(ui.locator("#toast")).to_contain_text("Saved “laconic”")
+
+
+# Bug (user report after v0.1.0): the button read "Save without a meaning" until a
+# meaning was tapped. On a phone the meanings can sit below the keyboard, so it looked
+# as if the app could only save words without a meaning.
+def test_save_button_does_not_suggest_meanings_are_missing(ui: Page, server):
+    add_first_book(ui)
+    ui.fill("#word", "laconic")
+    ui.locator("#word").dispatch_event("change")
+    ui.fill("#sentence", "A laconic reply.")
+    expect(ui.locator("#dict-senses .sense").first).to_be_visible()
+    expect(ui.locator("#save")).to_have_text("Save word")
+    expect(ui.locator("#meaning-hint")).to_contain_text("Tap the meaning that fits")
+    ui.locator("#dict-senses .sense").first.click()
+    expect(ui.locator("#meaning-hint")).to_be_hidden()

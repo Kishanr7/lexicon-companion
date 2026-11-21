@@ -287,9 +287,19 @@ async function viewCapture() {
   const error = h("div", { class: "field-error", role: "alert" });
   const saveBtn = h("button", { type: "submit", class: "primary block", id: "save" }, "Save word");
 
+  // The button always says "Save word". A hint above it points to the meanings, which
+  // can be hidden below the phone keyboard; saving without one is still allowed.
+  const hint = h("p", { class: "hint", id: "meaning-hint", hidden: true });
+  let busy = false;
   const updateSaveLabel = () => {
-    saveBtn.textContent = !pick || (pick.kind === "own" && !own.value.trim()) ? "Save without a meaning" : "Save word";
-    if (!word.value.trim()) saveBtn.textContent = "Save word";
+    if (!busy) saveBtn.textContent = "Save word";
+    const chosen = pick && (pick.kind !== "own" || own.value.trim());
+    const hasSenses = lastLookup && (lastLookup.dictionary.status === "ok" || lastLookup.existing?.senses.length);
+    if (!word.value.trim() || chosen || !lastLookup) { hint.hidden = true; return; }
+    hint.textContent = hasSenses
+      ? "↑ Tap the meaning that fits your sentence, or save now and choose it later."
+      : "No meaning yet: write your own above, or save now and add it later.";
+    hint.hidden = false;
   };
 
   function choose(newPick, button, { focus = true } = {}) {
@@ -403,7 +413,9 @@ async function viewCapture() {
     if (!term || (term === lookedUp && !force)) return;
     lookedUp = term;
     const seq = ++lookupSeq;
-    results.replaceChildren(h("div", { class: "spinner" }, "Looking up…"));
+    results.replaceChildren(h("div", { class: "spinner" }, "Looking up meanings…"));
+    lastLookup = null;
+    updateSaveLabel();
     try {
       const r = await api("GET", `/api/lookup?word=${encodeURIComponent(term)}&sentence=${encodeURIComponent(sentence.value.slice(0, 1500))}`,
         null, { timeout: 9000 });
@@ -436,7 +448,6 @@ async function viewCapture() {
   page.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sentence.focus(); } });
   for (const el of [page, sentence, own, ownPos]) el.addEventListener("input", () => { saveDraft(); updateSaveLabel(); });
 
-  let busy = false;
   async function submit(ev) {
     ev.preventDefault();
     if (busy) return;
@@ -498,7 +509,7 @@ async function viewCapture() {
       h("div", { class: "grow" }, h("label", { for: "word" }, "Word or phrase"), word),
       h("div", { class: "page" }, h("label", { for: "page" }, "Page"), page)),
     h("label", { for: "sentence" }, "Sentence"), sentence,
-    results, ownBox, error, saveBtn);
+    results, ownBox, hint, error, saveBtn);
 
   const node = h("div", {}, bookBar(current), form, recent);
   if (draft.word) setTimeout(() => doLookup(), 0);

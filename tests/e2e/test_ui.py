@@ -69,7 +69,8 @@ def test_dictionary_failure_still_saves(ui: Page, server):
     ui.locator("#word").dispatch_event("change")
     expect(ui.locator("#dict-status")).to_contain_text("Couldn't reach the dictionary")
     ui.fill("#sentence", "The flaky crust.")
-    expect(ui.locator("#save")).to_have_text("Save without a meaning")
+    expect(ui.locator("#save")).to_have_text("Save word")
+    expect(ui.locator("#meaning-hint")).to_contain_text("save now and add it later")
     ui.click("#save")
     expect(ui.locator("#recent")).to_contain_text("No meaning chosen yet")
     assert server.store.counts()["encounters"] == 1
