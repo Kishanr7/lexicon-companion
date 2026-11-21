@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import socket
+import sys
 from pathlib import Path
 
 from . import __version__
@@ -51,7 +52,8 @@ def main(argv: list[str] | None = None) -> None:
 
     db_path = Path(args.data_dir) / "lexicon.sqlite"
     app = create_app(Store(db_path), args.dictionary)
-    print(f"lexicon-companion {__version__}")
+    # flush: the addresses must show at once even when output goes to a log file
+    print(f"lexicon-companion {__version__}", flush=True)
     print(f"  data:       {db_path.resolve()}")
     print(f"  dictionary: {args.dictionary}")
     print(f"  open:       http://localhost:{args.port}")
@@ -59,6 +61,7 @@ def main(argv: list[str] | None = None) -> None:
         ip = lan_address()
         if ip:
             print(f"  phone:      http://{ip}:{args.port}  (same Wi-Fi; see README for HTTPS)")
+    sys.stdout.flush()
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
