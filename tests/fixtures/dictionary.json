@@ -29,12 +29,7 @@
   {
    "word": "obdurately",
    "phonetic": "",
-   "phonetics": [
-    {
-     "text": "",
-     "audio": ""
-    }
-   ],
+   "phonetics": [],
    "meanings": [
     {
      "partOfSpeech": "adverb",
@@ -246,5 +241,98 @@
  "__slow__": [
   "sluggish"
  ],
- "__slow_seconds__": 2
+ "__slow_seconds__": 2,
+ "mollify": [
+  {
+   "word": "mollify",
+   "phonetic": "",
+   "phonetics": [],
+   "meanings": [
+    {
+     "partOfSpeech": "verb",
+     "definitions": [
+      {
+       "definition": "To ease a particular feeling or emotion."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "mollified": [
+  {
+   "word": "mollified",
+   "phonetic": "",
+   "phonetics": [],
+   "meanings": [
+    {
+     "partOfSpeech": "verb",
+     "definitions": [
+      {
+       "definition": "simple past tense and past participle of mollify"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "found": [
+  {
+   "word": "found",
+   "phonetic": "",
+   "phonetics": [],
+   "meanings": [
+    {
+     "partOfSpeech": "verb",
+     "definitions": [
+      {
+       "definition": "simple past tense and past participle of find"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "building": [
+  {
+   "word": "building",
+   "phonetic": "",
+   "phonetics": [],
+   "meanings": [
+    {
+     "partOfSpeech": "noun",
+     "definitions": [
+      {
+       "definition": "A closed structure with walls and a roof."
+      }
+     ]
+    },
+    {
+     "partOfSpeech": "verb",
+     "definitions": [
+      {
+       "definition": "present participle of build"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "build": [
+  {
+   "word": "build",
+   "phonetic": "",
+   "phonetics": [],
+   "meanings": [
+    {
+     "partOfSpeech": "verb",
+     "definitions": [
+      {
+       "definition": "To form by combining materials or parts."
+      }
+     ]
+    }
+   ]
+  }
+ ]
 }

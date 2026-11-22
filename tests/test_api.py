@@ -1,6 +1,8 @@
 """Integration tests: every v0.1 user story, from HTTP request to stored data, plus failure paths."""
 
+import re
 import threading
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -216,6 +218,16 @@ def test_new_inflected_word_can_be_saved_under_its_base_form(client, book):
     assert client.get("/api/lookup", params={"word": "ameliorate"}).json()["existing"]["id"] == body["word"]["id"]
 
 
+def test_inflection_listed_by_the_dictionary_becomes_an_encounter_of_the_base(client, book):
+    # Issue #9: "obdurately" has its own dictionary entry but belongs under "obdurate".
+    base = save(client, book["id"], "obdurate", S1)
+    look = client.get("/api/lookup", params={"word": "Obdurately"}).json()
+    assert look["dictionary"]["matched"] == "obdurate"
+    assert look["similar"] == [{"id": base["word"]["id"], "headword": "obdurate"}]
+    body = save(client, book["id"], "obdurately", "He obdurately refused.", word_id=base["word"]["id"])
+    assert body["word"]["id"] == base["word"]["id"] and body["encounter"]["surface_form"] == "obdurately"
+
+
 def test_previously_chosen_meaning_can_be_reused(client, book):
     first = save(client, book["id"], "obdurate", S1, sense={"definition": "stubborn", "part_of_speech": "adjective"})
     sid = first["encounter"]["sense_id"]
@@ -408,7 +420,7 @@ def test_app_shell_and_install_files_are_served(client):
     assert client.get("/sw.js").headers["content-type"].startswith("text/javascript")
     m = client.get("/manifest.webmanifest").json()
     assert m["display"] == "standalone" and {i["sizes"] for i in m["icons"]} >= {"192x192", "512x512"}
-    for icon in ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "icon.svg"]:
+    for icon in ["icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "icon.svg"]:
         assert client.get(f"/static/icons/{icon}").status_code == 200
 
 
@@ -436,3 +448,16 @@ def test_simultaneous_saves_of_the_same_new_word_both_succeed(store, book):
         [t.join() for t in threads]
     assert codes and all(c == 201 for c in codes), codes
     assert store.counts()["words"] == 1 and store.counts()["encounters"] == 40
+
+
+# Bug (v0.1.6 review): the front end's copy of the version and its ?v= cache-busting
+# strings were left at 0.1.3 for two releases, so phones could keep stale files.
+def test_front_end_asset_versions_match_the_release():
+    from lexicon_companion import __version__
+
+    static = Path(__file__).resolve().parent.parent / "lexicon_companion" / "static"
+    for name in ["index.html", "app.js", "sw.js"]:
+        text = (static / name).read_text(encoding="utf-8")
+        found = set(re.findall(r"\?v=(\d+\.\d+\.\d+)", text))
+        assert found == {__version__}, (name, found)
+    assert f'"lexicon-shell-v{__version__}"' in (static / "sw.js").read_text(encoding="utf-8")

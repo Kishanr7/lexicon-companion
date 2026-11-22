@@ -82,3 +82,15 @@ def test_wrong_password_and_setup_code_are_explained(browsers, multi):
     page.fill("#password", "not the password")
     page.click("#sign-in")
     expect(page.locator("[role=alert]")).to_have_text("That username or password isn't right.")
+
+
+# UX (v0.1.6 review): the setup and sign-in screens showed the Shelves/Save/Words/More
+# tabs, which only bounced back to the same screen.
+def test_sign_in_screens_hide_the_tabs(browsers, multi):
+    page = browsers("chromium").new_context(service_workers="block").new_page()
+    page.goto(multi.url)
+    expect(page.get_by_role("heading", name="Set up Lexicon")).to_be_visible()
+    expect(page.locator("nav.tabs")).to_be_hidden()
+    sign_up(page, "Set up Lexicon", "kish", code="code-123")
+    add_first_book(page)
+    expect(page.locator("nav.tabs")).to_be_visible()

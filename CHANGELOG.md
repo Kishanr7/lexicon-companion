@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-11-22: New icon and polish
+
+### Added
+- **New app icon**: a ribbon bookmark with a spark, on the Night page colour. It stays
+  legible as a 16px browser-tab icon, and Android gets a full-bleed "maskable" version
+  so its circle crop doesn't clip the bookmark.
+
+### Changed
+- **Save stays on screen.** On the save screen the Save button now sits just above the
+  tab bar, so after tapping a meaning in a long list you no longer scroll to find it.
+- The setup, sign-in, join and password-reset screens no longer show the tabs, which
+  led nowhere before signing in.
+
+### Fixed
+- Inflected forms the dictionary lists on their own, such as *mollified* ("past tense
+  of mollify") or *obdurately* ("in an obdurate manner"), are now offered under their
+  base word instead of being saved as separate words. Words with meanings of their own
+  (*building*) and irregular forms (*found*) are left alone (#9).
+- More → About showed version 0.1.3; it now shows the server's version. Its privacy
+  note mentioned "no accounts" and left out that a book's title and author are sent to
+  Open Library or Google Books to find its cover.
+- The book page listed its sentences under "Words from this book"; it now says
+  "Saved sentences".
+
 ## [0.1.5] - 2026-11-22: Better covers
 
 ### Added
@@ -114,7 +138,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.2...v0.1.3

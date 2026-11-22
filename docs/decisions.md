@@ -281,3 +281,16 @@ misspelt author is retried on the title alone.
 **Why.** Open Library misses many books, especially Indian editions; Google Books has
 them. Using the admin's own key keeps it optional (rule 5) and the request comes from
 the server, never the reader's phone (rule 6).
+
+## 19. Inflections with their own dictionary entry go under the base word (v0.1.6)
+
+Wiktionary, behind the Free Dictionary API, gives many inflected forms an entry whose
+only meaning points at the base word ("simple past tense and past participle of
+mollify", "In an obdurate manner."). The lookup now follows such an entry to the base
+word, but only when **every** meaning points at the same base and the suffix rules
+already link the two words. That keeps real words apart: *building* also has a noun
+meaning, and *found* points at *find*, which no suffix rule reaches. As before, the
+base form is only a suggestion; the reader can untick it and keep the form they met.
+
+The front end no longer carries its own version for About; it shows the version the
+server reports, and a test keeps the asset cache-busting strings in step with it.
