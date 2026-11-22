@@ -140,7 +140,7 @@ const outbox = {
   put(items) { store(OUTBOX_KEY, items); updateBanner(); },
   add(payload) {
     const items = this.items().filter((i) => i.payload.client_id !== payload.client_id);
-    items.push({ payload, queued_at: new Date().toISOString(), error: null });
+    items.push({ payload, user: load("lc.user", null), queued_at: new Date().toISOString(), error: null });
     this.put(items);
   },
   remove(clientId) { this.put(this.items().filter((i) => i.payload.client_id !== clientId)); },
@@ -158,6 +158,7 @@ async function doFlush() {
   const results = {};
   for (const item of outbox.items()) {
     if (item.error) continue; // needs the user's attention
+    if ((item.user || null) !== load("lc.user", null)) continue; // someone else's save on this phone
     try {
       results[item.payload.client_id] = await api("POST", "/api/encounters", item.payload);
       outbox.remove(item.payload.client_id);
@@ -199,6 +200,8 @@ const routes = [
   [/^#\/books\/(\d+)$/, "books", viewBook],
   [/^#\/books\/(\d+)\/save$/, "capture", viewCapture],
   [/^#\/save$/, "capture", viewQuickSave],
+  [/^#\/join\/([\w-]+)$/, "more", (code) => accountForm("join", code)],
+  [/^#\/reset\/([\w-]+)$/, "more", (code) => accountForm("reset", code)],
   [/^#\/words$/, "words", viewWords],
   [/^#\/words\/(\d+)$/, "words", viewWord],
   [/^#\/more$/, "more", viewMore],
@@ -215,7 +218,7 @@ async function route() {
       a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
     const view = $view();
     try {
-      const node = await fn(...m.slice(1).map(Number));
+      const node = await fn(...m.slice(1).map((x) => (/^\d+$/.test(x) ? Number(x) : x)));
       if (seq !== renderSeq) return; // a newer navigation won
       view.replaceChildren(node);
     } catch (e) {
@@ -231,33 +234,70 @@ function needsSignIn(e) {
   return e instanceof ApiError && e.status === 401 && e.data.sign_in;
 }
 
-function signInView() {
-  const pw = h("input", { type: "password", id: "password", autocomplete: "current-password", enterkeyhint: "go" });
+// -- accounts: first-run setup, sign in, join by invite, reset by link ------------------
+
+async function signInView() {
+  let session = { setup_needed: false };
+  try { session = await api("GET", "/api/session"); } catch (_) { /* offline: show sign in */ }
+  return accountForm(session.setup_needed ? "setup" : "signin", null, session);
+}
+
+async function accountForm(mode, code = null, session = null) {
+  const texts = {
+    signin: ["Sign in", "Welcome back. You'll stay signed in on this device.", "Sign in"],
+    setup: ["Set up Lexicon", "Create the admin account. You'll invite other readers from More.", "Create account"],
+    join: ["Join Lexicon", "You've been invited. Choose a username and password.", "Create account"],
+    reset: ["Choose a new password", "", "Save password"],
+  }[mode];
+  if (mode === "join" || mode === "reset") {
+    try {
+      const info = await api("GET", `/api/invite-check?code=${encodeURIComponent(code)}&kind=${mode}`);
+      if (info.username) texts[1] = `For the account “${info.username}”. Other devices will be signed out.`;
+    } catch (e) {
+      return h("div", { class: "empty" }, h("p", {}, e.message), h("p", {}, h("a", { href: "#/" }, "Sign in instead")));
+    }
+  }
+  const user = h("input", { id: "username", autocomplete: "username", autocapitalize: "none", autocorrect: "off",
+    spellcheck: "false", maxlength: "30", enterkeyhint: "next" });
+  const pw = h("input", { type: "password", id: "password", maxlength: "200", enterkeyhint: "go",
+    autocomplete: mode === "signin" ? "current-password" : "new-password" });
+  const setupCode = h("input", { type: "password", id: "setup-code", autocomplete: "off" });
   const err = h("div", { class: "field-error", role: "alert" });
-  const btn = h("button", { type: "submit", class: "primary block", id: "sign-in" }, "Sign in");
-  const form = h("form", { novalidate: true }, h("label", { for: "password" }, "Password"), pw, err, btn);
+  const btn = h("button", { type: "submit", class: "primary block", id: "sign-in" }, texts[2]);
+  const fields = [];
+  if (mode !== "reset") fields.push(h("label", { for: "username" }, "Username"), user);
+  fields.push(h("label", { for: "password" }, mode === "signin" ? "Password" : "Password (at least 10 characters)"), pw);
+  if (mode === "setup" && session?.setup_code_required) {
+    fields.push(h("label", { for: "setup-code" }, "Setup code"), setupCode,
+      h("p", { class: "muted small" }, "The LEXICON_PASSWORD set on the server, so a stranger can't claim it first."));
+  }
+  const form = h("form", { novalidate: true }, ...fields, err, btn);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     btn.disabled = true;
     err.textContent = "";
+    const path = { signin: "/api/login", setup: "/api/setup", join: "/api/join", reset: "/api/reset" }[mode];
     try {
-      await api("POST", "/api/login", { password: pw.value });
+      const r = await api("POST", path, { username: user.value, password: pw.value, code: mode === "setup" ? setupCode.value : code });
+      store("lc.user", r.user.username);
       await flushOutbox();
+      location.hash = "#/";
       route();
     } catch (e) {
       err.textContent = e.message;
       btn.disabled = false;
-      pw.select();
     }
   });
-  setTimeout(() => pw.focus(), 0);
-  return h("div", {}, h("h1", {}, "Sign in"),
-    h("p", { class: "muted" }, "This Lexicon is protected by a password. You'll stay signed in on this device."),
-    form);
+  setTimeout(() => (mode === "reset" ? pw : user).focus(), 0);
+  return h("div", {}, h("h1", {}, texts[0]), texts[1] ? h("p", { class: "muted" }, texts[1]) : null, form);
 }
 
 function errorView(e) {
-  if (needsSignIn(e)) return signInView();
+  if (needsSignIn(e)) {
+    const box = h("div");
+    signInView().then((v) => box.replaceWith(v));
+    return box;
+  }
   if (e instanceof OfflineError) {
     return h("div", { class: "empty" },
       h("p", {}, "You're offline, so this page can't load right now."),
@@ -1171,9 +1211,78 @@ async function viewBook(id) {
 function signOutButton() {
   const b = h("button", { type: "button", id: "sign-out" }, "Sign out");
   b.addEventListener("click", async () => {
-    try { await api("POST", "/api/logout"); route(); } catch (e) { toast(e.message); }
+    try { await api("POST", "/api/logout"); store("lc.user", undefined); route(); } catch (e) { toast(e.message); }
   });
   return b;
+}
+
+function linkBox(url) {
+  const input = h("input", { readonly: true, value: url, class: "link-box", "aria-label": "Link" });
+  const copy = h("button", { type: "button" }, "Copy");
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(url); toast("Link copied. Send it to them; it works once, for 7 days."); }
+    catch (_) { input.select(); toast("Select the link and copy it."); }
+  });
+  return h("div", { class: "row" }, h("div", { class: "grow" }, input), copy);
+}
+
+function accountSection(session) {
+  const me = session.user;
+  const box = h("div", { id: "account" });
+  const current = h("input", { type: "password", id: "current-password", autocomplete: "current-password" });
+  const next = h("input", { type: "password", id: "new-password", autocomplete: "new-password" });
+  const err = h("div", { class: "field-error", role: "alert" });
+  const pwForm = h("form", { class: "card", novalidate: true }, h("label", { for: "current-password" }, "Current password"), current,
+    h("label", { for: "new-password" }, "New password (at least 10 characters)"), next, err,
+    h("button", { type: "submit", class: "primary" }, "Change password"));
+  pwForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("POST", "/api/account/password", { current: current.value, new: next.value });
+      toast("Password changed. Your other devices are signed out.");
+      current.value = next.value = "";
+    } catch (ex) { err.textContent = ex.message; }
+  });
+  box.append(h("p", {}, "Signed in as ", h("strong", { id: "me" }, me.username), me.is_admin ? " (admin)" : ""),
+    h("div", { class: "actions" }, signOutButton()),
+    h("details", {}, h("summary", {}, "Change password"), pwForm));
+  if (me.is_admin) box.append(peopleSection(me));
+  return box;
+}
+
+function peopleSection(me) {
+  const box = h("div", { id: "people" }, h("h2", {}, "People"));
+  const inviteOut = h("div", { id: "invite-link" });
+  const inviteBtn = h("button", { type: "button", class: "primary", id: "new-invite" }, "＋ Invite a reader");
+  inviteBtn.addEventListener("click", async () => {
+    try {
+      const r = await api("POST", "/api/invites", { kind: "join" });
+      inviteOut.replaceChildren(h("p", { class: "muted small" }, "Send this link. It works once, for 7 days."),
+        linkBox(`${location.origin}/#/join/${r.code}`));
+    } catch (e) { toast(e.message); }
+  });
+  const list = h("ul", { class: "list", id: "people-list" });
+  api("GET", "/api/users").then((users) => {
+    for (const u of users) {
+      const out = h("div");
+      const reset = h("button", { type: "button", class: "link" }, "Password reset link");
+      reset.addEventListener("click", async () => {
+        try {
+          const r = await api("POST", "/api/invites", { kind: "reset", user_id: u.id });
+          out.replaceChildren(linkBox(`${location.origin}/#/reset/${r.code}`));
+        } catch (e) { toast(e.message); }
+      });
+      const remove = u.id === me.id ? null : h("button", { type: "button", class: "link danger" }, "Remove");
+      remove?.addEventListener("click", async () => {
+        if (!confirm(`Remove “${u.username}” and all their books and words? This can't be undone.`)) return;
+        try { await api("DELETE", `/api/users/${u.id}`); route(); } catch (e) { toast(e.message); }
+      });
+      list.append(h("li", { class: "card" }, h("strong", {}, u.username), u.is_admin ? h("span", { class: "muted" }, "  admin") : null,
+        h("div", { class: "muted small" }, u.last_seen_at ? `Last signed in ${fmtDate(u.last_seen_at)}` : "Not signed in yet"),
+        h("div", { class: "actions" }, reset, remove), out));
+    }
+  }).catch(() => {});
+  return h("div", {}, box, inviteBtn, inviteOut, list);
 }
 
 // -- reading appearance: theme, font and size, remembered on this device ---------------
@@ -1254,7 +1363,7 @@ async function viewMore() {
     h("div", { class: "actions" },
       h("a", { class: "button", href: "/api/export.csv", download: true, id: "export-csv" }, "Download CSV (spreadsheet)"),
       h("a", { class: "button", href: "/api/export.json", download: true, id: "export-json" }, "Download JSON (full backup)")),
-    session?.password_required ? h("div", {}, h("h2", {}, "This device"), signOutButton()) : null,
+    session?.accounts && session.user ? h("div", {}, h("h2", {}, "Your account"), accountSection(session)) : null,
     h("h2", {}, "About"),
     h("p", {}, `lexicon-companion ${VERSION}`),
     health ? h("p", { class: "muted small" }, `${health.words} words · ${health.encounters} sentences · ${health.sources} books · dictionary: ${health.dictionary}`) : null,

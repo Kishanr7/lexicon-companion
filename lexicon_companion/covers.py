@@ -31,6 +31,7 @@ def sniff(data: bytes) -> str | None:
 class Covers:
     def __init__(self, folder: Path, provider: str = "openlibrary", client: httpx.Client | None = None):
         self.folder = Path(folder)
+        self.provider = provider
         self.enabled = provider == "openlibrary"
         self.client = client or httpx.Client(timeout=httpx.Timeout(8.0, connect=4.0),
                                              headers={"User-Agent": "lexicon-companion (self-hosted)"},

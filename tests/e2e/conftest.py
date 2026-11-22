@@ -26,10 +26,10 @@ def free_port() -> int:
 
 
 class Server:
-    def __init__(self, tmp_path, auth=None):
-        self.store = Store(tmp_path / "e2e.sqlite")
+    def __init__(self, tmp_path, accounts=None):
+        self.store = None if accounts else Store(tmp_path / "e2e.sqlite")
         self.port = free_port()
-        config = uvicorn.Config(create_app(self.store, f"fixture:{FIXTURE_DICT}", auth), port=self.port, log_level="warning")
+        config = uvicorn.Config(create_app(self.store, f"fixture:{FIXTURE_DICT}", accounts=accounts), port=self.port, log_level="warning")
         self.server = uvicorn.Server(config)
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()

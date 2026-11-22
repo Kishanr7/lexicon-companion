@@ -294,3 +294,6 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .shutter:active { transform: scale(.94); }
 .camera.flash::after { content: ""; position: fixed; inset: 0; background: #fff; animation: flash .25s ease-out forwards; }
 @keyframes flash { from { opacity: .8; } to { opacity: 0; } }
+
+.link-box { font-size: .85rem; }
+#people-list li { list-style: none; }
