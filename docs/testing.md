@@ -38,9 +38,14 @@ host), then on **an iPhone (Safari)** and **an Android phone (Chrome)**:
 - [ ] Open the address; add a book; the page looks right in light and dark mode.
 - [ ] Save a word one-handed: type the word, page and sentence, tap a meaning, tap
       Save. The keyboard doesn't hide the Save button or the meanings for long.
-- [ ] **Photo:** tap "From a photo", take a picture of a real book page in normal room
-      light, tap a word. The sentence is right (fix small OCR slips by hand). Note how
-      long the first and the second photo take.
+- [ ] **Camera:** on a book's save screen tap "Scan the page". The camera opens
+      *inside the app* (allow it the first time). Shoot a real page in normal room light,
+      tap a word: the sentence is right (fix small OCR slips by hand). Note how long the
+      first and the second scan take. Deny the camera once: "Choose a photo" still works.
+- [ ] **Shelves:** add a book to each shelf, move one from Want to read to Reading now,
+      check its cover (real or drawn), photograph a cover from "Manage this book".
+- [ ] **Appearance:** More → switch Paper, Sepia, Night and the fonts and sizes; close and
+      reopen the app: your choice is kept.
 - [ ] Save a word you already have: "You've met it before" appears.
 - [ ] Turn on aeroplane mode, save a word: it says it's waiting; turn it off: it syncs.
 - [ ] Add to Home Screen (iPhone: Share → Add to Home Screen; Android: ⋮ → Install

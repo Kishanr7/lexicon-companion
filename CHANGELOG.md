@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-22: Shelves, covers, in-app camera, reading themes
+
+### Added
+- **Shelves:** home is now your shelves (Reading now, Want to read, Finished), with a
+  "Continue reading" card one tap from saving a word. Each book has its own page with
+  its cover, its shelf, and every word saved from it with the sentence.
+- **Book covers:** found once by the server on Open Library (only the title and author
+  are sent; `LEXICON_COVERS=off` turns it off), or photographed from your own copy.
+  Books without one get a cover drawn from the title.
+- **In-app camera:** "Scan the page" opens the camera inside the app; shoot, then tap
+  the word. Falls back to the phone's own picker when there's no camera or permission.
+- **Reading appearance:** Paper, Sepia or Night page (Auto follows the phone); Literata,
+  Atkinson Hyperlegible or the device's own font; three text sizes.
+
+### Changed
+- New ribbon-red accent and white Paper theme by default, replacing the cream and sage
+  palette.
+
 ## [0.1.2] - 2026-11-22: Free hosting
 
 ### Added
@@ -73,7 +91,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Kishanr7/lexicon-companion/releases/tag/v0.1.0

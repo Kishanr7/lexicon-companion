@@ -22,18 +22,21 @@ What makes it different:
   everything at any time. Free; AI features later will be optional and use your own key.
 
 <p>
-  <img src="docs/media/save.png" width="240" alt="Saving a word: the current book, the word, page and sentence, a note that you met it before on page 42, and the meanings to pick from">
-  <img src="docs/media/word.png" width="240" alt="A word's page: every sentence where you met 'obdurate', highlighted, with page, book and the meaning chosen for each">
-  <img src="docs/media/words.png" width="240" alt="Your words: a searchable list with the chosen meaning and how many times you met each word">
+  <img src="docs/media/shelves.png" width="240" alt="Your shelves: a Continue reading card with a Save a word button, then Reading now, Want to read and Finished shelves with book covers">
+  <img src="docs/media/book.png" width="240" alt="A book's page: its cover and shelf, a Save a word button, and every word saved from it with the sentence">
+  <img src="docs/media/save.png" width="240" alt="Saving a word: the word found in a scanned page, the sentence filled in, and the meanings to pick from">
 </p>
 
 ## What it does (v0.1)
 
-- Set the book you're reading (title, author) and switch between books.
+- **Shelves:** books you're reading, want to read and have finished, with their covers.
+  Each book has its own page with every word you saved from it.
 - Save a word in about ten seconds, one-handed: word, page, and the sentence (typed or
   pasted). The page is remembered for the next word.
-- **Or take a photo of the page** and tap the word you looked up: the sentence is
-  filled in for you. The text is read on your phone itself; the photo never leaves it.
+- **Or scan the page** with the camera, right inside the app, and tap the word you
+  looked up: the sentence is filled in for you. The text is read on your phone itself;
+  the photo never leaves it.
+- Choose how it reads: Paper, Sepia or Night page, three fonts, three sizes.
 - See dictionary meanings with part of speech and pronunciation, and tap the one that
   fits your sentence. Not in the dictionary, or no connection? Write your own meaning,
   or save now and add it later.
@@ -117,6 +120,7 @@ All optional, in `.env` or as environment variables (see `.env.example`):
 | `LEXICON_PORT` | `8000` | Port |
 | `LEXICON_DATA_DIR` | `data` | Where the database is kept |
 | `LEXICON_DICTIONARY` | `free` | `free` = Free Dictionary API, `off` = no lookups |
+| `LEXICON_COVERS` | `openlibrary` | `off` = no cover lookups (covers are drawn from the title) |
 | `LEXICON_PASSWORD` | *(none)* | Require this password once per device (set it on any public host) |
 
 ## Free mode and AI mode
@@ -135,6 +139,9 @@ optional and switch on only when you add your own API key.
 - Photos of pages are read **on your device** (Tesseract, bundled with the app). The
   photo is never uploaded, not even to your own server; only the sentence you save is.
 - Fonts are bundled too, so no font service sees your visits.
+- Book covers are looked up once by **your server** on Open Library (the Internet
+  Archive's free catalogue), sending only the book's title and author. Your phone never
+  contacts it. `LEXICON_COVERS=off` turns this off.
 - No accounts, no analytics, no telemetry.
 - Back up by copying `data/lexicon.sqlite`, or use **More → Download JSON**.
 

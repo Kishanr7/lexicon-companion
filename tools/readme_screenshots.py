@@ -28,6 +28,9 @@ def main() -> None:
     st = srv.store
     book = st.create_source("Middlemarch", "George Eliot")
     other = st.create_source("Dune", "Frank Herbert")
+    for t, a, sh in [("Piranesi", "Susanna Clarke", "want"), ("The Remains of the Day", "Kazuo Ishiguro", "want"),
+                     ("Beloved", "Toni Morrison", "finished"), ("Pride and Prejudice", "Jane Austen", "finished")]:
+        st.create_source(t, a, shelf=sh)
     st.set_current_source(book["id"])
     for w, page, sent, d, src in [
         ("obdurate", "41", "Despite every plea, the old man remained obdurate.", "Stubbornly refusing to change one's opinion or course of action.", book),
@@ -48,7 +51,7 @@ def main() -> None:
                             service_workers="block")
         pg = ctx.new_page()
         hide = "document.getElementById('toast').hidden = true"
-        pg.goto(srv.url)
+        pg.goto(srv.url + f"#/books/{book['id']}/save")
         pg.set_input_files("#photo-input", str(photo))
         expect(pg.locator("#photo-status")).to_be_visible(timeout=90000)
         pg.locator(".page-word", has_text="laconic").first.click()
@@ -60,9 +63,12 @@ def main() -> None:
         pg.goto(srv.url + "#/words/" + str(st.find_word("obdurate")["id"]))
         expect(pg.locator(".encounter").first).to_be_visible()
         pg.screenshot(path=str(MEDIA / "word.png"))
-        pg.goto(srv.url + "#/words")
-        expect(pg.locator("#word-count")).to_be_visible()
-        pg.screenshot(path=str(MEDIA / "words.png"))
+        pg.goto(srv.url + "#/")
+        expect(pg.locator("#continue")).to_be_visible()
+        pg.screenshot(path=str(MEDIA / "shelves.png"))
+        pg.goto(srv.url + f"#/books/{book['id']}")
+        expect(pg.locator("#book-words")).to_be_visible()
+        pg.screenshot(path=str(MEDIA / "book.png"))
         b.close()
     srv.stop()
     print("wrote", ", ".join(p.name for p in MEDIA.glob("*.png")))
