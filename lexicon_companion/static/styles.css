@@ -301,3 +301,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 /* Save stays reachable above the tab bar while the meanings list is long (a word like
    "set" pushed it far below the fold, and the keyboard hides even more). */
 #save { position: sticky; bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 5; box-shadow: var(--shadow); }
+
+/* Before signing in the tabs lead nowhere, so the setup, sign-in, join and reset
+   screens hide them. */
+body:has(.account-screen) .tabs { display: none; }

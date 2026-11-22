@@ -289,7 +289,7 @@ async function accountForm(mode, code = null, session = null) {
     }
   });
   setTimeout(() => (mode === "reset" ? pw : user).focus(), 0);
-  return h("div", {}, h("h1", {}, texts[0]), texts[1] ? h("p", { class: "muted" }, texts[1]) : null, form);
+  return h("div", { class: "account-screen" }, h("h1", {}, texts[0]), texts[1] ? h("p", { class: "muted" }, texts[1]) : null, form);
 }
 
 function errorView(e) {
