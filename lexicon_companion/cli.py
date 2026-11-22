@@ -32,8 +32,24 @@ def lan_address() -> str | None:
         return None
 
 
+def reset_link(argv: list[str]) -> None:
+    """lexicon-companion reset-link USERNAME: a password-reset link, for a locked-out admin."""
+    from .accounts import Accounts
+
+    if len(argv) != 1:
+        raise SystemExit("usage: lexicon-companion reset-link USERNAME")
+    accounts = Accounts(Path(os.environ.get("LEXICON_DATA_DIR", "data")) / "accounts.sqlite")
+    user = next((u for u in accounts.list() if u["username"].lower() == argv[0].lower()), None)
+    if not user:
+        raise SystemExit(f"No account called {argv[0]!r}.")
+    print(f"Open: https://YOUR-ADDRESS/#/reset/{accounts.new_invite(None, 'reset', user['id'])}  (works once, 7 days)")
+
+
 def main(argv: list[str] | None = None) -> None:
     load_env_file()
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["reset-link"]:
+        return reset_link(argv[1:])
     p = argparse.ArgumentParser(prog="lexicon-companion", description="Run the lexicon-companion app.")
     p.add_argument("--host", default=os.environ.get("LEXICON_HOST", "127.0.0.1"),
                    help="address to listen on; 0.0.0.0 lets your phone on the same network connect")

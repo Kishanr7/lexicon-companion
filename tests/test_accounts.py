@@ -174,3 +174,15 @@ def test_repeated_wrong_passwords_are_locked_out(make):
 def test_single_user_mode_needs_no_sign_in(client):
     assert client.get("/api/session").json() == {"accounts": False, "user": None, "setup_needed": False}
     assert client.get("/api/words").status_code == 200
+
+
+def test_locked_out_admin_gets_a_reset_link_from_the_server(make, monkeypatch, capsys):
+    new, accounts, tmp = make()
+    setup_admin(new())
+    monkeypatch.setenv("LEXICON_DATA_DIR", str(tmp))
+    from lexicon_companion.cli import main
+    main(["reset-link", "Kishan"])
+    code = capsys.readouterr().out.split("/#/reset/")[1].split()[0]
+    assert new().post("/api/reset", json={"code": code, "password": "recovered password"}).status_code == 200
+    with pytest.raises(SystemExit):
+        main(["reset-link", "nobody"])

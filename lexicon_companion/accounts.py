@@ -234,7 +234,7 @@ class Accounts:
 
     # -- invites and reset links -------------------------------------------------------------
 
-    def new_invite(self, created_by: int, kind: str = "join", user_id: int | None = None) -> str:
+    def new_invite(self, created_by: int | None, kind: str = "join", user_id: int | None = None) -> str:
         if kind not in ("join", "reset") or (kind == "reset") != (user_id is not None):
             raise Invalid("Unknown kind of link.")
         if user_id is not None:
