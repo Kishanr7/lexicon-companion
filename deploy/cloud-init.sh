@@ -60,7 +60,7 @@ After=docker.service network-online.target
 Wants=network-online.target
 [Service]
 Type=oneshot
-ExecStart=/opt/lexicon/app/deploy/update.sh
+ExecStart=/bin/bash /opt/lexicon/app/deploy/update.sh
 UNIT
 cat > /etc/systemd/system/lexicon-update.timer <<'UNIT'
 [Unit]
@@ -76,7 +76,7 @@ cat > /etc/systemd/system/lexicon-backup.service <<'UNIT'
 Description=lexicon-companion: daily database backup
 [Service]
 Type=oneshot
-ExecStart=/opt/lexicon/app/deploy/backup.sh
+ExecStart=/bin/bash /opt/lexicon/app/deploy/backup.sh
 UNIT
 cat > /etc/systemd/system/lexicon-backup.timer <<'UNIT'
 [Unit]
@@ -89,5 +89,5 @@ WantedBy=timers.target
 UNIT
 systemctl daemon-reload
 systemctl enable --now lexicon-update.timer lexicon-backup.timer
-/opt/lexicon/app/deploy/update.sh
+bash /opt/lexicon/app/deploy/update.sh
 echo "lexicon-companion is starting at $(cat /opt/lexicon/ADDRESS)"
