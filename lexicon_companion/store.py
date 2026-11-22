@@ -79,6 +79,7 @@ MIGRATIONS: list[str] = [
     ALTER TABLE sources ADD COLUMN shelf TEXT NOT NULL DEFAULT 'reading';
     ALTER TABLE sources ADD COLUMN started_at TEXT;
     ALTER TABLE sources ADD COLUMN finished_at TEXT;
+    ALTER TABLE sources ADD COLUMN cover TEXT NOT NULL DEFAULT '';  -- '', 'openlibrary', 'upload'
     UPDATE sources SET started_at = created_at;
     """,
 ]
@@ -195,6 +196,10 @@ class Store:
                 (kind, title, author, shelf, ts if shelf != "want" else None, ts if shelf == "finished" else None, ts, ts),
             )
             return dict(self._source_row(db, cur.lastrowid))
+
+    def set_cover(self, source_id: int, cover: str) -> None:
+        with self.connect() as db:
+            db.execute("UPDATE sources SET cover=?, updated_at=? WHERE id=?", (cover, now(), source_id))
 
     def get_source(self, source_id: int) -> dict:
         with self.connect() as db:
