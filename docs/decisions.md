@@ -193,7 +193,7 @@ Every end-to-end test runs on Chromium (Android Chrome profile and desktop), Web
 in CI. Emulation can't stand in for physical phones, so `docs/testing.md` has a short
 checklist to run on a real iPhone and Android phone before each release.
 
-## 13. Optional password (v0.1.1, closes #8)
+## 13. Optional password (v0.1.1, closes #8; replaced by 17)
 
 **Decision.** `LEXICON_PASSWORD` switches on a sign-in for every `/api/` route; the app
 shell (no data) stays public so it can show the sign-in screen and work offline. The
@@ -248,3 +248,23 @@ and several fonts with a serif default (Bookerly, which isn't licensed for reuse
 Literata is the open equivalent used by Google Play Books). Opinions on sepia are split,
 so it's an option, not the default. The earlier cream-and-sage palette was too close to
 another of the author's projects.
+
+## 17. Accounts: one database per reader (v0.1.4)
+
+**Decision.** Invite-only accounts. `accounts.sqlite` holds users (scrypt password
+hashes), sessions (random tokens stored as SHA-256) and invite/reset links. Each reader's
+books, words and covers live in their own `data/users/<id>/` folder with its own SQLite
+database, exactly the v0.1 schema. A request's signed-in reader decides which database
+the unchanged word and book code talks to.
+
+**Why one database per reader.** No query had to learn about users, so nothing in the
+word, book or export code could start leaking between readers; deleting a reader is
+deleting a folder; each reader's export and backup stand alone. With a handful of
+readers, SQLite files are cheap.
+
+**Why invite-only.** On a small free server, open sign-up invites bots and strangers.
+The first account is the admin; on a public server creating it needs the setup code
+(`LEXICON_PASSWORD`), so nobody can claim the server first. Password resets use a link
+the admin creates, so there's no email service or third party (rule 6).
+
+**Without accounts** (local use, tests) the app is a single reader with no sign-in.

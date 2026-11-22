@@ -15,7 +15,11 @@ from pydantic import BaseModel
 
 from . import __version__
 from .covers import Covers
-from .auth import COOKIE, COOKIE_AGE, OPEN_PATHS, Auth
+import contextvars
+import shutil
+import sqlite3
+
+from .accounts import COOKIE, SESSION_DAYS, Accounts
 from .dictionary import Lookup, Provider, lookup_with_inflections, make_provider
 from .store import Conflict, Invalid, NotFound, Store
 from .text import clean_word, sentence_contains, word_key
@@ -69,10 +73,6 @@ class WordPatch(BaseModel):
     phonetic: str | None = None
 
 
-class LoginIn(BaseModel):
-    password: str | None = None
-
-
 class MergeIn(BaseModel):
     into_word_id: int
 
@@ -86,29 +86,109 @@ def _csv_safe(value) -> str:
     return "'" + text if text.startswith(_FORMULA_START) else text
 
 
-def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | None = None,
-               covers: Covers | None = None) -> FastAPI:
+class LoginIn(BaseModel):
+    username: str | None = None
+    password: str | None = None
+    code: str | None = None
+
+
+class PasswordIn(BaseModel):
+    current: str | None = None
+    new: str | None = None
+
+
+class InviteIn(BaseModel):
+    kind: str = "join"
+    user_id: int | None = None
+
+
+OPEN_PATHS = ("/api/ping", "/api/session", "/api/login", "/api/logout", "/api/setup", "/api/join",
+              "/api/reset", "/api/invite-check")
+
+
+def create_app(store: Store | None = None, dictionary: Provider | str = "free",
+               accounts: Accounts | None = None, covers: Covers | None = None) -> FastAPI:
+    """One user (``store``, no sign-in: local use and tests) or many (``accounts``)."""
     provider = make_provider(dictionary) if isinstance(dictionary, str) else dictionary
     app = FastAPI(title="lexicon-companion", version=__version__, docs_url="/api/docs", redoc_url=None)
-    app.state.store = store
     app.state.dictionary = provider
-    auth = auth or Auth(None)
-    covers = covers or Covers(Path(store.path).parent / "covers", "off")
-    app.state.covers = covers
+    app.state.accounts = accounts
+    template = covers or Covers(Path(store.path).parent / "covers" if store else Path("."), "off")
+    if store is not None:
+        app.state.store = store
+        app.state.covers = covers or Covers(Path(store.path).parent / "covers", "off")
+
+    # The signed-in person's own database and covers, set for each request.
+    current_store: contextvars.ContextVar[Store] = contextvars.ContextVar("store")
+    current_covers: contextvars.ContextVar[Covers] = contextvars.ContextVar("covers")
+    stores: dict[int, tuple[Store, Covers]] = {}
+
+    def S() -> Store:
+        return current_store.get()
+
+    def C() -> Covers:
+        return current_covers.get()
+
+    def user_space(user_id: int) -> tuple[Store, Covers]:
+        if user_id not in stores:
+            folder = accounts.user_dir(user_id)
+            stores[user_id] = (Store(folder / "lexicon.sqlite"),
+                               Covers(folder / "covers", template.provider, template.client))
+        return stores[user_id]
 
     def find_cover(src: dict) -> None:
         if src.get("cover") != "upload":
-            covers.fetch_later(src["id"], src["title"], src["author"], lambda sid: store.set_cover(sid, "openlibrary"))
+            st = S()
+            C().fetch_later(src["id"], src["title"], src["author"], lambda sid: st.set_cover(sid, "openlibrary"))
+
+    def ip_of(request: Request) -> str:
+        return request.client.host if request.client else "?"
 
     @app.middleware("http")
-    async def require_sign_in(request: Request, call_next):
+    async def resolve_user(request: Request, call_next):
         path = request.url.path
-        if auth.required and path.startswith("/api/") and path not in OPEN_PATHS:
-            if not auth.valid(request.cookies.get(COOKIE)):
+        if accounts is None:
+            current_store.set(app.state.store)
+            current_covers.set(app.state.covers)
+        elif path.startswith("/api/") and not path.startswith(OPEN_PATHS):
+            user = accounts.user_for(request.cookies.get(COOKIE))
+            if not user:
                 return JSONResponse({"error": "Please sign in.", "sign_in": True}, status_code=401)
+            request.state.user = user
+            st, cv = user_space(user["id"])
+            current_store.set(st)
+            current_covers.set(cv)
         return await call_next(request)
 
-    # -- sign in (only when a password is set) ----------------------------------------
+    # -- accounts -------------------------------------------------------------------------
+
+    def signed_in(request: Request, user: dict) -> JSONResponse:
+        response = JSONResponse({"user": user})
+        response.set_cookie(COOKIE, accounts.new_session(user["id"]), max_age=SESSION_DAYS * 86400, httponly=True,
+                            samesite="lax", secure=request.url.scheme == "https", path="/")
+        return response
+
+    def admin(request: Request) -> dict:
+        user = request.state.user
+        if not user["is_admin"]:
+            raise NotFound("Only the admin can do that.")
+        return user
+
+    def adopt_single_user_data(user_id: int) -> None:
+        """Move a pre-accounts database (data/lexicon.sqlite) to the first admin."""
+        legacy = accounts.path.parent / "lexicon.sqlite"
+        target = accounts.user_dir(user_id)
+        if not legacy.exists() or (target / "lexicon.sqlite").exists():
+            return
+        target.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(legacy)
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        con.close()
+        shutil.move(str(legacy), target / "lexicon.sqlite")
+        for extra in ("-wal", "-shm"):
+            (legacy.parent / f"lexicon.sqlite{extra}").unlink(missing_ok=True)
+        if (legacy.parent / "covers").exists():
+            shutil.move(str(legacy.parent / "covers"), target / "covers")
 
     @app.get("/api/ping")
     def ping():
@@ -116,29 +196,66 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
 
     @app.get("/api/session")
     def session(request: Request):
-        return {"password_required": auth.required, "signed_in": auth.valid(request.cookies.get(COOKIE))}
+        if accounts is None:
+            return {"accounts": False, "user": None, "setup_needed": False}
+        return {"accounts": True, "user": accounts.user_for(request.cookies.get(COOKIE)),
+                "setup_needed": accounts.count() == 0, "setup_code_required": bool(accounts.setup_code)}
 
-    @app.post("/api/login")
-    def login(body: LoginIn, request: Request):
-        if not auth.required:
-            return {"signed_in": True}
-        ip = request.client.host if request.client else "?"
-        if auth.locked(ip):
-            return JSONResponse({"error": "Too many wrong passwords. Wait 15 minutes and try again."}, status_code=429)
-        if not auth.check_password(body.password or ""):
-            auth.failed(ip)
-            return JSONResponse({"error": "That password isn't right."}, status_code=401)
-        auth.succeeded(ip)
-        response = JSONResponse({"signed_in": True})
-        response.set_cookie(COOKIE, auth.token(), max_age=COOKIE_AGE, httponly=True, samesite="lax",
-                            secure=request.url.scheme == "https", path="/")
-        return response
+    if accounts is not None:
+        @app.post("/api/setup")
+        def setup(body: LoginIn, request: Request):
+            user = accounts.setup(body.username, body.password, body.code, ip_of(request))
+            adopt_single_user_data(user["id"])
+            return signed_in(request, user)
 
-    @app.post("/api/logout")
-    def logout():
-        response = JSONResponse({"signed_in": False})
-        response.delete_cookie(COOKIE, path="/")
-        return response
+        @app.post("/api/login")
+        def login(body: LoginIn, request: Request):
+            return signed_in(request, accounts.sign_in(body.username, body.password, ip_of(request)))
+
+        @app.post("/api/logout")
+        def logout(request: Request):
+            accounts.end_session(request.cookies.get(COOKIE))
+            response = JSONResponse({"user": None})
+            response.delete_cookie(COOKIE, path="/")
+            return response
+
+        @app.get("/api/invite-check")
+        def invite_check(code: str = "", kind: str = "join"):
+            return accounts.check_invite(code, kind)
+
+        @app.post("/api/join")
+        def join(body: LoginIn, request: Request):
+            return signed_in(request, accounts.join(body.code, body.username, body.password))
+
+        @app.post("/api/reset")
+        def reset(body: LoginIn, request: Request):
+            return signed_in(request, accounts.reset(body.code, body.password))
+
+        @app.post("/api/account/password")
+        def change_password(body: PasswordIn, request: Request):
+            user = request.state.user
+            accounts.change_password(user["id"], body.current, body.new)
+            return signed_in(request, user)  # other devices are signed out; this one stays in
+
+        @app.get("/api/users")
+        def users(request: Request):
+            admin(request)
+            return accounts.list()
+
+        @app.post("/api/invites", status_code=201)
+        def invite(body: InviteIn, request: Request):
+            me = admin(request)
+            return {"code": accounts.new_invite(me["id"], body.kind, body.user_id), "kind": body.kind}
+
+        @app.delete("/api/users/{user_id}")
+        def remove_user(user_id: int, request: Request):
+            me = admin(request)
+            if user_id == me["id"]:
+                raise Invalid("You can't remove your own admin account.")
+            accounts.delete(user_id)
+            stores.pop(user_id, None)
+            shutil.rmtree(accounts.user_dir(user_id), ignore_errors=True)
+            return {"deleted": True}
 
     @app.exception_handler(NotFound)
     async def _nf(_: Request, exc: NotFound):
@@ -156,74 +273,74 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "version": __version__, "dictionary": provider.name, **store.counts()}
+        return {"ok": True, "version": __version__, "dictionary": provider.name, **S().counts()}
 
     # -- books ------------------------------------------------------------------------
 
     @app.get("/api/sources")
     def list_sources(shelf: str | None = None):
-        return store.list_sources(shelf)
+        return S().list_sources(shelf)
 
     @app.post("/api/sources", status_code=201)
     def create_source(body: SourceIn):
-        src = store.create_source(body.title, body.author or "", body.kind, body.shelf or "reading")
+        src = S().create_source(body.title, body.author or "", body.kind, body.shelf or "reading")
         find_cover(src)
         return src
 
     @app.get("/api/sources/{source_id}")
     def get_source(source_id: int):
-        return store.get_source(source_id)
+        return S().get_source(source_id)
 
     @app.patch("/api/sources/{source_id}")
     def update_source(source_id: int, body: SourceIn):
-        before = store.get_source(source_id)
-        src = store.update_source(source_id, body.title, body.author, body.shelf)
+        before = S().get_source(source_id)
+        src = S().update_source(source_id, body.title, body.author, body.shelf)
         if (src["title"], src["author"]) != (before["title"], before["author"]):
             find_cover(src)
         return src
 
     @app.get("/api/sources/{source_id}/cover")
     def get_cover(source_id: int):
-        store.get_source(source_id)
-        path = covers.path(source_id)
+        S().get_source(source_id)
+        path = C().path(source_id)
         if not path:
             raise NotFound("This book has no cover picture.")
         return FileResponse(path, headers={"Cache-Control": "private, max-age=604800"})
 
     @app.put("/api/sources/{source_id}/cover")
     async def put_cover(source_id: int, request: Request):
-        store.get_source(source_id)
+        S().get_source(source_id)
         try:
-            covers.save(source_id, await request.body())
+            C().save(source_id, await request.body())
         except ValueError as exc:
             raise Invalid(str(exc), "cover")
-        store.set_cover(source_id, "upload")
-        return store.get_source(source_id)
+        S().set_cover(source_id, "upload")
+        return S().get_source(source_id)
 
     @app.delete("/api/sources/{source_id}/cover")
     def delete_cover(source_id: int):
-        store.get_source(source_id)
-        covers.remove(source_id)
-        store.set_cover(source_id, "")
-        return store.get_source(source_id)
+        S().get_source(source_id)
+        C().remove(source_id)
+        S().set_cover(source_id, "")
+        return S().get_source(source_id)
 
     @app.get("/api/sources/{source_id}/delete-preview")
     def delete_preview(source_id: int):
-        return store.source_delete_preview(source_id)
+        return S().source_delete_preview(source_id)
 
     @app.delete("/api/sources/{source_id}")
     def delete_source(source_id: int):
-        result = store.delete_source(source_id)
-        covers.remove(source_id)
+        result = S().delete_source(source_id)
+        C().remove(source_id)
         return result
 
     @app.get("/api/current-source")
     def get_current():
-        return {"source": store.get_current_source()}
+        return {"source": S().get_current_source()}
 
     @app.put("/api/current-source")
     def set_current(body: CurrentIn):
-        return {"source": store.set_current_source(body.source_id)}
+        return {"source": S().set_current_source(body.source_id)}
 
     # -- lookup (the first step of saving a word) ------------------------------------------
 
@@ -235,12 +352,12 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
             raise Invalid("Please enter the word.", "word")
         if len(key) > 100:
             raise Invalid("The word is too long (at most 100 characters).", "word")
-        cached = store.cache_get(key, provider.name)
+        cached = S().cache_get(key, provider.name)
         if cached is not None:
             result = Lookup.from_dict(cached)
         else:
             result = lookup_with_inflections(provider, shown)
-            store.cache_put(key, provider.name, result.to_dict())
+            S().cache_put(key, provider.name, result.to_dict())
         # Save new words the way the dictionary spells them: "Ameliorated" at the start
         # of a sentence is stored as "ameliorated", while "Byzantine" keeps its capital.
         headword = shown
@@ -250,8 +367,8 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
             "word": shown,
             "key": key,
             "headword": headword,
-            "existing": store.find_word(shown),
-            "similar": store.similar_words(shown),
+            "existing": S().find_word(shown),
+            "similar": S().similar_words(shown),
             "dictionary": result.to_dict(),
             "contains_word": sentence_contains(shown, sentence) if sentence.strip() else None,
         }
@@ -262,7 +379,7 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
     def save_encounter(body: EncounterIn, response: Response):
         if body.source_id is None:
             raise Invalid("Choose the book you are reading first.", "source_id")
-        result = store.save_encounter(
+        result = S().save_encounter(
             word=body.word or "",
             source_id=body.source_id,
             sentence=body.sentence or "",
@@ -286,49 +403,49 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
             changes["sense"] = None
         elif body.sense is not None:
             changes["sense"] = body.sense.model_dump()
-        return store.update_encounter(encounter_id, **changes)
+        return S().update_encounter(encounter_id, **changes)
 
     @app.delete("/api/encounters/{encounter_id}")
     def delete_encounter(encounter_id: int):
-        return store.delete_encounter(encounter_id)
+        return S().delete_encounter(encounter_id)
 
     @app.get("/api/recent")
     def recent(source_id: int | None = None, limit: int = Query(5, ge=1, le=50)):
-        return store.recent_encounters(source_id, limit)
+        return S().recent_encounters(source_id, limit)
 
     # -- words and meanings --------------------------------------------------------------------
 
     @app.get("/api/words")
     def list_words(q: str = "", source_id: int | None = None, sort: str = "recent"):
-        return store.list_words(q.strip(), source_id, sort)
+        return S().list_words(q.strip(), source_id, sort)
 
     @app.get("/api/words/{word_id}")
     def get_word(word_id: int):
-        return store.get_word(word_id)
+        return S().get_word(word_id)
 
     @app.patch("/api/words/{word_id}")
     def update_word(word_id: int, body: WordPatch):
-        return store.update_word(word_id, body.headword, body.phonetic)
+        return S().update_word(word_id, body.headword, body.phonetic)
 
     @app.post("/api/words/{word_id}/merge")
     def merge_word(word_id: int, body: MergeIn):
-        return store.merge_words(word_id, body.into_word_id)
+        return S().merge_words(word_id, body.into_word_id)
 
     @app.delete("/api/words/{word_id}")
     def delete_word(word_id: int):
-        return store.delete_word(word_id)
+        return S().delete_word(word_id)
 
     @app.post("/api/words/{word_id}/senses", status_code=201)
     def add_sense(word_id: int, body: SenseIn):
-        return store.add_sense(word_id, body.model_dump())
+        return S().add_sense(word_id, body.model_dump())
 
     @app.patch("/api/senses/{sense_id}")
     def update_sense(sense_id: int, body: SenseIn):
-        return store.update_sense(sense_id, body.definition, body.part_of_speech, body.example)
+        return S().update_sense(sense_id, body.definition, body.part_of_speech, body.example)
 
     @app.delete("/api/senses/{sense_id}", status_code=204)
     def delete_sense(sense_id: int):
-        store.delete_sense(sense_id)
+        S().delete_sense(sense_id)
         return Response(status_code=204)
 
     # -- export -----------------------------------------------------------------------------
@@ -338,7 +455,7 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
 
     @app.get("/api/export.csv")
     def export_csv():
-        rows = store.export_rows()
+        rows = S().export_rows()
         columns = ["word", "form_in_text", "pronunciation", "part_of_speech", "meaning", "meaning_source",
                    "sentence", "book", "author", "page", "saved_at"]
         buf = io.StringIO()
@@ -356,7 +473,7 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
     @app.get("/api/export.json")
     def export_json():
         return Response(
-            json.dumps(store.export_all(), ensure_ascii=False, indent=2),
+            json.dumps(S().export_all(), ensure_ascii=False, indent=2),
             media_type="application/json; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="lexicon-export-{_stamp()}.json"'},
         )

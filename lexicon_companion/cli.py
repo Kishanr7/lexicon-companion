@@ -32,8 +32,24 @@ def lan_address() -> str | None:
         return None
 
 
+def reset_link(argv: list[str]) -> None:
+    """lexicon-companion reset-link USERNAME: a password-reset link, for a locked-out admin."""
+    from .accounts import Accounts
+
+    if len(argv) != 1:
+        raise SystemExit("usage: lexicon-companion reset-link USERNAME")
+    accounts = Accounts(Path(os.environ.get("LEXICON_DATA_DIR", "data")) / "accounts.sqlite")
+    user = next((u for u in accounts.list() if u["username"].lower() == argv[0].lower()), None)
+    if not user:
+        raise SystemExit(f"No account called {argv[0]!r}.")
+    print(f"Open: https://YOUR-ADDRESS/#/reset/{accounts.new_invite(None, 'reset', user['id'])}  (works once, 7 days)")
+
+
 def main(argv: list[str] | None = None) -> None:
     load_env_file()
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["reset-link"]:
+        return reset_link(argv[1:])
     p = argparse.ArgumentParser(prog="lexicon-companion", description="Run the lexicon-companion app.")
     p.add_argument("--host", default=os.environ.get("LEXICON_HOST", "127.0.0.1"),
                    help="address to listen on; 0.0.0.0 lets your phone on the same network connect")
@@ -47,23 +63,20 @@ def main(argv: list[str] | None = None) -> None:
 
     import uvicorn
 
+    from .accounts import Accounts
     from .api import create_app
-    from .store import Store
-
-    db_path = Path(args.data_dir) / "lexicon.sqlite"
-    from .auth import Auth, load_secret
-
-    password = os.environ.get("LEXICON_PASSWORD") or None
-    auth = Auth(password, load_secret(args.data_dir) if password else None)
     from .covers import Covers
 
+    password = os.environ.get("LEXICON_PASSWORD") or None
     covers = Covers(Path(args.data_dir) / "covers", os.environ.get("LEXICON_COVERS", "openlibrary"))
-    app = create_app(Store(db_path), args.dictionary, auth, covers)
+    accounts = Accounts(Path(args.data_dir) / "accounts.sqlite", setup_code=password)
+    app = create_app(None, args.dictionary, accounts=accounts, covers=covers)
     # flush: the addresses must show at once even when output goes to a log file
     print(f"lexicon-companion {__version__}", flush=True)
-    print(f"  data:       {db_path.resolve()}")
+    print(f"  data:       {Path(args.data_dir).resolve()}")
     print(f"  dictionary: {args.dictionary}")
-    print(f"  password:   {'on' if password else 'off (anyone who can reach this address can use it)'}")
+    print(f"  accounts:   {accounts.count()} (sign-up by invite; first account is the admin"
+          f"{', needs the setup code' if password else ''})")
     print(f"  open:       http://localhost:{args.port}")
     if args.host in ("0.0.0.0", "::"):
         ip = lan_address()

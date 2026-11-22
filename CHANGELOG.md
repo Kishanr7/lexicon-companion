@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-11-22: Accounts
+
+### Added
+- **Accounts, invite only.** The first account is the admin (on a server, creating it
+  needs the setup code, `LEXICON_PASSWORD`). The admin invites readers with a link that
+  works once for 7 days, and can create password-reset links or remove a reader. Each
+  reader has their own shelves and words, kept in their own database.
+- Change your password from More; other devices are signed out.
+- Daily server backups cover every reader's database.
+
+### Changed
+- `LEXICON_PASSWORD` is now the one-time setup code for the admin account, instead of a
+  password shared by everyone. Existing books and words move to the admin account.
+
 ## [0.1.3] - 2026-11-22: Shelves, covers, in-app camera, reading themes
 
 ### Added
@@ -91,7 +105,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.0...v0.1.1

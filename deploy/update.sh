@@ -13,11 +13,14 @@ fi
 ip=$(curl -fsS --max-time 10 https://checkip.amazonaws.com | tr -d '[:space:]')
 domain="${ip//./-}.sslip.io"
 env=deploy/.env
+# A real name (LEXICON_HOSTNAME=lexicon.example.dev in deploy/.env) is served too, with its
+# own certificate; the sslip.io address keeps working.
+hostname=$(grep '^LEXICON_HOSTNAME=' "$env" | cut -d= -f2- | tr -d '[:space:]' || true)
 grep -v '^LEXICON_DOMAIN=' "$env" > "$env.tmp" || true
-echo "LEXICON_DOMAIN=$domain" >> "$env.tmp"
+echo "LEXICON_DOMAIN=$domain${hostname:+, $hostname}" >> "$env.tmp"
 mv "$env.tmp" "$env"
 chmod 600 "$env"
-echo "https://$domain" > /opt/lexicon/ADDRESS
+echo "https://${hostname:-$domain}" > /opt/lexicon/ADDRESS
 
 # The newest release tag (v0.1.1, v0.2.0 ...): deploy it if it isn't running yet.
 git fetch --quiet --tags origin

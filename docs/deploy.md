@@ -61,12 +61,15 @@ with dashes, ending in `.sslip.io`. For public IP `140.238.1.23` it is:
 
 **`https://140-238-1-23.sslip.io`**
 
-Open it on your phone, sign in with your password, then **Add to Home Screen**
+Open it on your phone. The first time, choose **your admin username and password** and
+enter your `LEXICON_PASSWORD` as the **setup code**. Then **Add to Home Screen**
 (iPhone: Share → Add to Home Screen; Android: ⋮ → Install app).
 
 `sslip.io` is a free service that turns an IP address into a name, so the server can
-get a real HTTPS certificate without you buying a domain. If you buy one later, point
-it at the server and set `LEXICON_DOMAIN` in `/opt/lexicon/app/deploy/.env`.
+get a real HTTPS certificate without you buying a domain. For a real name (a domain
+you bought, or a free one such as `lexicon.yourname.is-a.dev`), point it at the server's
+IP, add `LEXICON_HOSTNAME=lexicon.yourname.is-a.dev` to `/opt/lexicon/app/deploy/.env`
+and run `sudo bash /opt/lexicon/app/deploy/update.sh`. Both addresses then work.
 
 ## Living with it
 
@@ -74,8 +77,10 @@ it at the server and set `LEXICON_DOMAIN` in `/opt/lexicon/app/deploy/.env`.
   Nothing to do.
 - **Backups:** a copy of the database is made every day and kept for 14 days, on the
   server. For a copy off the server, use **More → Download JSON** now and then.
-- **Change the password:** edit `/opt/lexicon/app/deploy/.env` on the server, then
-  `sudo /opt/lexicon/app/deploy/update.sh`. Every device signs in again.
+- **Invite friends:** More → People → Invite a reader, and send them the link.
+- **Change your password:** More → Your account. Forgot the admin password? Over SSH run
+  `sudo docker compose -f /opt/lexicon/app/deploy/compose.prod.yaml --env-file /opt/lexicon/app/deploy/.env exec lexicon lexicon-companion reset-link YOUR-USERNAME`
+  and open the link it prints (replace the address with yours).
 - **Something wrong?** Instance → **Console connection** or SSH with the saved key, then
   `sudo journalctl -u lexicon-update -n 50` and
   `sudo docker compose -f /opt/lexicon/app/deploy/compose.prod.yaml --env-file /opt/lexicon/app/deploy/.env logs`.
