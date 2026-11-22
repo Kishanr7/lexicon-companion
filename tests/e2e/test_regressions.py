@@ -92,3 +92,14 @@ def test_about_shows_the_servers_version_and_current_privacy_note(ui: Page, serv
     expect(ui.locator("main")).not_to_contain_text("no accounts")
     expect(ui.locator("main")).to_contain_text("to find its cover")
 
+
+# UX (v0.1.6 review): with many meanings, Save sat ~400px below the fold on a phone, so
+# after tapping a meaning you had to scroll to find it.
+def test_save_stays_on_screen_after_picking_a_meaning_from_a_long_list(ui: Page, server):
+    add_first_book(ui)
+    ui.fill("#word", "set")
+    ui.click("#sentence")
+    expect(ui.locator("#dict-senses .sense").first).to_be_visible()
+    ui.locator("#dict-senses .sense").nth(1).click()
+    box = ui.locator("#save").bounding_box()
+    assert box is not None and box["y"] + box["height"] <= ui.viewport_size["height"]
