@@ -45,6 +45,10 @@ if [ -n "$(printf '%s' "$DEPLOY_KEY" | tr -d '[:space:]')" ]; then
   url=$REPO_SSH
 fi
 [ -d /opt/lexicon/app/.git ] || git clone --quiet "$url" /opt/lexicon/app
+# Run the newest release (main may not have the deployment files yet).
+git -C /opt/lexicon/app fetch --quiet --tags origin
+latest=$(git -C /opt/lexicon/app tag -l 'v*' --sort=-v:refname | head -n 1)
+git -C /opt/lexicon/app -c advice.detachedHead=false checkout --quiet "$latest"
 
 umask 077
 printf 'LEXICON_PASSWORD=%s\n' "$LEXICON_PASSWORD" > /opt/lexicon/app/deploy/.env
