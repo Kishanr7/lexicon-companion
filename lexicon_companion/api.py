@@ -26,6 +26,7 @@ class SourceIn(BaseModel):
     title: str | None = None
     author: str | None = None
     kind: str = "book"
+    shelf: str | None = None
 
 
 class CurrentIn(BaseModel):
@@ -152,12 +153,12 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
     # -- books ------------------------------------------------------------------------
 
     @app.get("/api/sources")
-    def list_sources():
-        return store.list_sources()
+    def list_sources(shelf: str | None = None):
+        return store.list_sources(shelf)
 
     @app.post("/api/sources", status_code=201)
     def create_source(body: SourceIn):
-        return store.create_source(body.title, body.author or "", body.kind)
+        return store.create_source(body.title, body.author or "", body.kind, body.shelf or "reading")
 
     @app.get("/api/sources/{source_id}")
     def get_source(source_id: int):
@@ -165,7 +166,7 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
 
     @app.patch("/api/sources/{source_id}")
     def update_source(source_id: int, body: SourceIn):
-        return store.update_source(source_id, body.title, body.author)
+        return store.update_source(source_id, body.title, body.author, body.shelf)
 
     @app.get("/api/sources/{source_id}/delete-preview")
     def delete_preview(source_id: int):
