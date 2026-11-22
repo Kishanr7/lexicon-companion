@@ -56,18 +56,20 @@ jobs:
           echo LEXICON_DICTIONARY=off >> deploy/.env
           docker compose -f deploy/compose.prod.yaml --env-file deploy/.env up -d --build
           for i in $(seq 1 60); do curl -fsSk https://localhost/api/ping && break; sleep 2; done
-      - name: HTTPS works, the password is required, sign-in sets a secure cookie
+      - name: HTTPS works, setup needs the code, sign-in sets a secure cookie
         run: |
           curl -fsSk https://localhost/ | grep -q '<main id="view"'
           test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/words)" = 401
-          curl -fsSk -c jar -H 'Content-Type: application/json' -d '{"password":"ci-only"}' https://localhost/api/login
+          test "$(curl -sk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"ci-only-password","code":"wrong"}' https://localhost/api/setup)" = 422
+          curl -fsSk -c jar -H 'Content-Type: application/json' -d '{"username":"admin","password":"ci-only-password","code":"ci-only"}' https://localhost/api/setup
           grep -q 'lexicon_session' jar && grep -i 'lexicon_session' jar | grep -q TRUE
-          curl -fsSk -b jar https://localhost/api/words | grep -q '\['
+          curl -fsSk -b jar -H 'Content-Type: application/json' -d '{"title":"Dune"}' https://localhost/api/sources
+          curl -fsSk -b jar https://localhost/api/sources | grep -q Dune
       - name: Daily backup script works
         run: |
           sudo mkdir -p /opt/lexicon && sudo ln -s "$PWD" /opt/lexicon/app
           bash deploy/backup.sh
-          docker compose -f deploy/compose.prod.yaml --env-file deploy/.env exec -T lexicon ls /data/backups | grep -q 'lexicon-.*sqlite'
+          docker compose -f deploy/compose.prod.yaml --env-file deploy/.env exec -T lexicon ls /data/backups | grep -q 'lexicon-.*-user-1.sqlite'
       - name: Show logs on failure
         if: failure()
         run: docker compose -f deploy/compose.prod.yaml --env-file deploy/.env logs
