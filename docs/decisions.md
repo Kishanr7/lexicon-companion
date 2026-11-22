@@ -268,3 +268,16 @@ The first account is the admin; on a public server creating it needs the setup c
 the admin creates, so there's no email service or third party (rule 6).
 
 **Without accounts** (local use, tests) the app is a single reader with no sign-in.
+
+## 18. Google Books for covers, with the admin's own key (v0.1.5)
+
+**Decision.** Covers come from Google Books first (the largest size listed for the book),
+then Open Library. Google Books no longer answers anonymous requests, so it needs a free
+API key; the admin pastes it under More (stored in `data/google-books.key`, never sent
+back to any browser) or sets `LEXICON_GOOGLE_BOOKS_KEY`. Without a key nothing is sent
+to Google. Google's tiny "no cover" placeholder images are ignored, and a search with a
+misspelt author is retried on the title alone.
+
+**Why.** Open Library misses many books, especially Indian editions; Google Books has
+them. Using the admin's own key keeps it optional (rule 5) and the request comes from
+the server, never the reader's phone (rule 6).
