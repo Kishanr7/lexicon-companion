@@ -79,3 +79,16 @@ def test_typing_right_after_a_save_is_not_wiped(ui: Page, server):
     ui.wait_for_timeout(2000)  # longer than the slowed request
     expect(ui.locator("#word")).to_have_value("obdurate")
     expect(ui.locator("#sentence")).to_have_value("He remained obdurate.")
+
+
+# Bug (v0.1.6 review): More → About showed "0.1.3", a version string copied into the
+# front end and never updated, and said "no accounts" although there are accounts now.
+def test_about_shows_the_servers_version_and_current_privacy_note(ui: Page, server):
+    from lexicon_companion import __version__
+
+    add_first_book(ui)
+    ui.goto(ui.url.split("#")[0] + "#/more")
+    expect(ui.get_by_text(f"lexicon-companion {__version__}", exact=True)).to_be_visible()
+    expect(ui.locator("main")).not_to_contain_text("no accounts")
+    expect(ui.locator("main")).to_contain_text("to find its cover")
+

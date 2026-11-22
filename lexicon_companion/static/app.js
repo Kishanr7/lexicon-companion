@@ -5,7 +5,7 @@
 import { findSentences, readPhoto, splitSentences, tokens } from "./pagetext.js?v=0.1.6";
 import { takePhoto } from "./camera.js?v=0.1.6";
 
-const VERSION = "0.1.3";
+const VERSION = "0.1.6"; // fallback only: About shows the server's own version
 const OUTBOX_KEY = "lc.outbox.v1";
 const DRAFT_KEY = "lc.draft.v1";
 
@@ -1408,9 +1408,9 @@ async function viewMore() {
       h("a", { class: "button", href: "/api/export.json", download: true, id: "export-json" }, "Download JSON (full backup)")),
     session?.accounts && session.user ? h("div", {}, h("h2", {}, "Your account"), accountSection(session)) : null,
     h("h2", {}, "About"),
-    h("p", {}, `lexicon-companion ${VERSION}`),
+    h("p", {}, `lexicon-companion ${health?.version || VERSION}`),
     health ? h("p", { class: "muted small" }, `${health.words} words · ${health.encounters} sentences · ${health.sources} books · dictionary: ${health.dictionary}`) : null,
-    h("p", { class: "muted small" }, "Your data stays on your own server. The only thing sent anywhere is a word you look up, to the free dictionary (unless lookups are off). No tracking, no accounts."));
+    h("p", { class: "muted small" }, "Your data stays on your own server. Only two things leave it: a word you look up, to the free dictionary (unless lookups are off), and a book's title and author, to Open Library or Google Books to find its cover. No tracking, no ads."));
 }
 
 // ---------------------------------------------------------------------------------
