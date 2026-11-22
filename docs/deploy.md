@@ -66,8 +66,10 @@ enter your `LEXICON_PASSWORD` as the **setup code**. Then **Add to Home Screen**
 (iPhone: Share → Add to Home Screen; Android: ⋮ → Install app).
 
 `sslip.io` is a free service that turns an IP address into a name, so the server can
-get a real HTTPS certificate without you buying a domain. If you buy one later, point
-it at the server and set `LEXICON_DOMAIN` in `/opt/lexicon/app/deploy/.env`.
+get a real HTTPS certificate without you buying a domain. For a real name (a domain
+you bought, or a free one such as `lexicon.yourname.is-a.dev`), point it at the server's
+IP, add `LEXICON_HOSTNAME=lexicon.yourname.is-a.dev` to `/opt/lexicon/app/deploy/.env`
+and run `sudo bash /opt/lexicon/app/deploy/update.sh`. Both addresses then work.
 
 ## Living with it
 
