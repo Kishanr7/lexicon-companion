@@ -205,3 +205,46 @@ pause sign-in for 15 minutes.
 **Why.** Single user, so no accounts or user table (rule 6 forbids required accounts).
 Changing the password, or deleting `secret.key`, signs every device out. Without a
 password the app behaves exactly as in v0.1.0.
+
+## 14. Shelves and covers (v0.1.3)
+
+**Decision.** Home is the reader's shelves: *Reading now*, *Want to read*, *Finished*
+(migration 2 adds `shelf`, `started_at`, `finished_at` and `cover` to `sources`). Words
+live inside each book's page, with their sentences. Covers are looked up once, in the
+background, by the server on Open Library and stored in `data/covers/`; the phone only
+ever loads them from your own server. Uploads are accepted only if their bytes are a
+JPEG, PNG or WebP (no SVG, so a cover can't carry script). Without a cover, the app
+draws one from the title, with a muted cloth colour picked from a hash of the title.
+
+**Why.** A reader thinks in books first, words second; shelves also give v0.2's reviews a
+natural place ("words from books you're reading"). Server-side lookup keeps rule 6: no
+third party sees the reader's device.
+
+## 15. The camera inside the app (v0.1.3)
+
+**Decision.** "Scan the page" opens a viewfinder in the page with `getUserMedia` (back
+camera) and a shutter; the frame goes straight to text recognition. Without camera
+support or permission, it falls back to `<input type=file accept=image/* capture=environment>`,
+which on Android and iPhone opens the system camera and returns to the app.
+
+**Why.** Saving a word must not mean leaving the app for the camera app and coming back;
+at that point a notes app is quicker (rule 7).
+
+**Testing.** Chromium's fake camera plays a video made from a page image, so the whole
+path (permission, viewfinder, shutter, recognition) runs in CI; the fallbacks are tested
+on all engines. The real camera on real phones is in the device checklist.
+
+## 16. Reading themes and fonts, chosen by the reader (v0.1.3, replaces 10)
+
+**Decision.** Paper (white), Sepia and Night page themes plus Auto (Paper by day, Night in
+the phone's dark mode); Literata (default), Atkinson Hyperlegible or the device's own
+font; three text sizes. Stored per device and applied before the first paint. Accent:
+a bookmark-ribbon red.
+
+**Why.** Studies don't find one best reading font: in a systematic review of serif vs sans
+legibility, 102 readers preferred serif and 98 sans, with no difference in reading time.
+What reading apps converge on is *choice*: Kindle offers white, sepia and black pages
+and several fonts with a serif default (Bookerly, which isn't licensed for reuse;
+Literata is the open equivalent used by Google Play Books). Opinions on sepia are split,
+so it's an option, not the default. The earlier cream-and-sage palette was too close to
+another of the author's projects.

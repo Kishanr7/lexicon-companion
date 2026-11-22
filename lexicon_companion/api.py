@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__
+from .covers import Covers
 from .auth import COOKIE, COOKIE_AGE, OPEN_PATHS, Auth
 from .dictionary import Lookup, Provider, lookup_with_inflections, make_provider
 from .store import Conflict, Invalid, NotFound, Store
@@ -26,6 +27,7 @@ class SourceIn(BaseModel):
     title: str | None = None
     author: str | None = None
     kind: str = "book"
+    shelf: str | None = None
 
 
 class CurrentIn(BaseModel):
@@ -84,12 +86,19 @@ def _csv_safe(value) -> str:
     return "'" + text if text.startswith(_FORMULA_START) else text
 
 
-def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | None = None) -> FastAPI:
+def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | None = None,
+               covers: Covers | None = None) -> FastAPI:
     provider = make_provider(dictionary) if isinstance(dictionary, str) else dictionary
     app = FastAPI(title="lexicon-companion", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.store = store
     app.state.dictionary = provider
     auth = auth or Auth(None)
+    covers = covers or Covers(Path(store.path).parent / "covers", "off")
+    app.state.covers = covers
+
+    def find_cover(src: dict) -> None:
+        if src.get("cover") != "upload":
+            covers.fetch_later(src["id"], src["title"], src["author"], lambda sid: store.set_cover(sid, "openlibrary"))
 
     @app.middleware("http")
     async def require_sign_in(request: Request, call_next):
@@ -152,12 +161,14 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
     # -- books ------------------------------------------------------------------------
 
     @app.get("/api/sources")
-    def list_sources():
-        return store.list_sources()
+    def list_sources(shelf: str | None = None):
+        return store.list_sources(shelf)
 
     @app.post("/api/sources", status_code=201)
     def create_source(body: SourceIn):
-        return store.create_source(body.title, body.author or "", body.kind)
+        src = store.create_source(body.title, body.author or "", body.kind, body.shelf or "reading")
+        find_cover(src)
+        return src
 
     @app.get("/api/sources/{source_id}")
     def get_source(source_id: int):
@@ -165,7 +176,36 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
 
     @app.patch("/api/sources/{source_id}")
     def update_source(source_id: int, body: SourceIn):
-        return store.update_source(source_id, body.title, body.author)
+        before = store.get_source(source_id)
+        src = store.update_source(source_id, body.title, body.author, body.shelf)
+        if (src["title"], src["author"]) != (before["title"], before["author"]):
+            find_cover(src)
+        return src
+
+    @app.get("/api/sources/{source_id}/cover")
+    def get_cover(source_id: int):
+        store.get_source(source_id)
+        path = covers.path(source_id)
+        if not path:
+            raise NotFound("This book has no cover picture.")
+        return FileResponse(path, headers={"Cache-Control": "private, max-age=604800"})
+
+    @app.put("/api/sources/{source_id}/cover")
+    async def put_cover(source_id: int, request: Request):
+        store.get_source(source_id)
+        try:
+            covers.save(source_id, await request.body())
+        except ValueError as exc:
+            raise Invalid(str(exc), "cover")
+        store.set_cover(source_id, "upload")
+        return store.get_source(source_id)
+
+    @app.delete("/api/sources/{source_id}/cover")
+    def delete_cover(source_id: int):
+        store.get_source(source_id)
+        covers.remove(source_id)
+        store.set_cover(source_id, "")
+        return store.get_source(source_id)
 
     @app.get("/api/sources/{source_id}/delete-preview")
     def delete_preview(source_id: int):
@@ -173,7 +213,9 @@ def create_app(store: Store, dictionary: Provider | str = "free", auth: Auth | N
 
     @app.delete("/api/sources/{source_id}")
     def delete_source(source_id: int):
-        return store.delete_source(source_id)
+        result = store.delete_source(source_id)
+        covers.remove(source_id)
+        return result
 
     @app.get("/api/current-source")
     def get_current():

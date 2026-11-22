@@ -55,7 +55,10 @@ def main(argv: list[str] | None = None) -> None:
 
     password = os.environ.get("LEXICON_PASSWORD") or None
     auth = Auth(password, load_secret(args.data_dir) if password else None)
-    app = create_app(Store(db_path), args.dictionary, auth)
+    from .covers import Covers
+
+    covers = Covers(Path(args.data_dir) / "covers", os.environ.get("LEXICON_COVERS", "openlibrary"))
+    app = create_app(Store(db_path), args.dictionary, auth, covers)
     # flush: the addresses must show at once even when output goes to a log file
     print(f"lexicon-companion {__version__}", flush=True)
     print(f"  data:       {db_path.resolve()}")

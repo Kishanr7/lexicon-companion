@@ -31,7 +31,7 @@ def test_first_run_save_a_word_and_see_it_everywhere(ui: Page, server):
     no_horizontal_scroll(ui)
     ui.click("a[data-tab=books]")
     expect(ui.locator("#book-list")).to_contain_text("1 word")
-    ui.locator("#book-list a").first.click()
+    ui.locator("#book-list a.book").first.click()
     expect(ui.locator("#book-words")).to_contain_text("obdurate")
     assert server.store.counts() == {"sources": 1, "words": 1, "encounters": 1}
 
@@ -121,7 +121,8 @@ def test_edit_and_delete_encounter_word_and_book(ui: Page, server):
     expect(ui).to_have_url(re.compile(r"#/words$"))
     expect(ui.locator("#word-list")).not_to_contain_text("obdurate")
     ui.click("a[data-tab=books]")
-    ui.locator("#book-list a").first.click()
+    ui.locator("#book-list a.book").first.click()
+    ui.get_by_text("Manage this book").click()
     ui.click("#delete-book")
     expect(ui.locator("#book-list")).to_contain_text("No books yet")
     assert server.store.counts() == {"sources": 0, "words": 0, "encounters": 0}

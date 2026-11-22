@@ -74,7 +74,17 @@ MIGRATIONS: list[str] = [
         fetched_at  TEXT NOT NULL
     );
     """,
+    # 2: v0.1.3 shelves. Every book sits on one shelf; existing books are "reading".
+    """
+    ALTER TABLE sources ADD COLUMN shelf TEXT NOT NULL DEFAULT 'reading';
+    ALTER TABLE sources ADD COLUMN started_at TEXT;
+    ALTER TABLE sources ADD COLUMN finished_at TEXT;
+    ALTER TABLE sources ADD COLUMN cover TEXT NOT NULL DEFAULT '';  -- '', 'openlibrary', 'upload'
+    UPDATE sources SET started_at = created_at;
+    """,
 ]
+
+SHELVES = ("want", "reading", "finished")  # want to read, reading now, finished
 
 NOT_FOUND_TTL = timedelta(days=3)
 MAX_SENTENCE = 2000
@@ -146,21 +156,33 @@ class Store:
             raise NotFound("That book no longer exists.")
         return row
 
-    def list_sources(self) -> list[dict]:
+    @staticmethod
+    def _shelf(value) -> str:
+        if value not in SHELVES:
+            raise Invalid("Choose a shelf: want to read, reading or finished.", "shelf")
+        return value
+
+    def list_sources(self, shelf: str | None = None) -> list[dict]:
+        where, params = "", ()
+        if shelf is not None:
+            where, params = "WHERE s.shelf=?", (self._shelf(shelf),)
         with self.connect() as db:
             rows = db.execute(
-                """SELECT s.*, COUNT(e.id) AS encounter_count, COUNT(DISTINCT e.word_id) AS word_count,
+                f"""SELECT s.*, COUNT(e.id) AS encounter_count, COUNT(DISTINCT e.word_id) AS word_count,
                           MAX(e.created_at) AS last_saved_at
-                   FROM sources s LEFT JOIN encounters e ON e.source_id = s.id
-                   GROUP BY s.id ORDER BY COALESCE(MAX(e.created_at), s.created_at) DESC, s.id DESC"""
+                   FROM sources s LEFT JOIN encounters e ON e.source_id = s.id {where}
+                   GROUP BY s.id
+                   ORDER BY COALESCE(MAX(e.created_at), s.finished_at, s.started_at, s.created_at) DESC, s.id DESC""",
+                params,
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def create_source(self, title, author="", kind="book") -> dict:
+    def create_source(self, title, author="", kind="book", shelf="reading") -> dict:
         title = self._text(title, "title", MAX_FIELD, required=True)
         author = self._text(author, "author", MAX_FIELD)
         if kind != "book":
             raise Invalid("Only books are supported in this version.", "kind")
+        shelf = self._shelf(shelf)
         ts = now()
         with self.connect() as db:
             existing = db.execute(
@@ -169,10 +191,15 @@ class Store:
             if existing:
                 raise Conflict("You already have this book.", source_id=existing["id"])
             cur = db.execute(
-                "INSERT INTO sources(kind,title,author,created_at,updated_at) VALUES (?,?,?,?,?)",
-                (kind, title, author, ts, ts),
+                "INSERT INTO sources(kind,title,author,shelf,started_at,finished_at,created_at,updated_at)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (kind, title, author, shelf, ts if shelf != "want" else None, ts if shelf == "finished" else None, ts, ts),
             )
             return dict(self._source_row(db, cur.lastrowid))
+
+    def set_cover(self, source_id: int, cover: str) -> None:
+        with self.connect() as db:
+            db.execute("UPDATE sources SET cover=?, updated_at=? WHERE id=?", (cover, now(), source_id))
 
     def get_source(self, source_id: int) -> dict:
         with self.connect() as db:
@@ -188,12 +215,26 @@ class Store:
         src["word_count"] = len({r["word_id"] for r in rows})
         return src
 
-    def update_source(self, source_id: int, title=None, author=None) -> dict:
+    def update_source(self, source_id: int, title=None, author=None, shelf=None) -> dict:
         with self.connect() as db:
             row = self._source_row(db, source_id)
             title = self._text(title, "title", MAX_FIELD, required=True) if title is not None else row["title"]
             author = self._text(author, "author", MAX_FIELD) if author is not None else row["author"]
-            db.execute("UPDATE sources SET title=?, author=?, updated_at=? WHERE id=?", (title, author, now(), source_id))
+            ts = now()
+            started, finished = row["started_at"], row["finished_at"]
+            if shelf is not None and self._shelf(shelf) != row["shelf"]:
+                if shelf == "reading":
+                    started, finished = started or ts, None
+                elif shelf == "finished":
+                    started, finished = started or ts, ts
+                else:
+                    finished = None
+            else:
+                shelf = row["shelf"]
+            db.execute(
+                "UPDATE sources SET title=?, author=?, shelf=?, started_at=?, finished_at=?, updated_at=? WHERE id=?",
+                (title, author, shelf, started, finished, ts, source_id),
+            )
             return dict(self._source_row(db, source_id))
 
     def delete_source(self, source_id: int) -> dict:
