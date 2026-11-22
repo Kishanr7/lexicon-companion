@@ -12,6 +12,7 @@
    dark mode). The accent is a bookmark-ribbon red. No pure white or black text on its
    opposite: body text contrast is 10-16:1, muted text at least 4.5:1. */
 :root, :root[data-theme="paper"] {
+  --soft: #f1eee8;
   --bg: #fbfaf7;
   --card: #ffffff;
   --ink: #1d1c1a;
@@ -29,6 +30,7 @@
   color-scheme: light;
 }
 :root[data-theme="sepia"] {
+  --soft: #eadfc6;
   --bg: #f3ead7;
   --card: #f9f2e3;
   --ink: #4b3a2c;
@@ -44,6 +46,7 @@
   color-scheme: light;
 }
 :root[data-theme="night"] {
+  --soft: #262626;
   --bg: #141414;
   --card: #1e1e1e;
   --ink: #dedad3;
@@ -62,6 +65,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="auto"] {
+    --soft: #262626;
     --bg: #141414;
     --card: #1e1e1e;
     --ink: #dedad3;
@@ -143,7 +147,7 @@ button:disabled { opacity: .55; cursor: default; }
 .sense[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-soft); }
 .pos { font-style: italic; color: var(--muted); font-size: .85rem; margin-right: 4px; }
 .example { display: block; color: var(--muted); font-size: .85rem; margin-top: 2px; }
-.notice { border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: var(--accent-soft); }
+.notice { border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: var(--soft); }
 .notice.warn { background: var(--warn-soft); color: var(--ink); }
 .notice.warn strong { color: var(--warn); }
 .phonetic { color: var(--muted); }
@@ -240,9 +244,9 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .drawn-author { font-size: .65rem; opacity: .85; text-transform: uppercase; letter-spacing: .06em; }
 .cover.thumb { width: 40px; flex: none; }
 .cover.thumb .drawn { padding: 8% 6% 6% 14%; }
-.cover.thumb .drawn-title { font-size: calc(.45rem * var(--fit, 1)); -webkit-line-clamp: 4; }
+.cover.thumb .drawn-title { display: none; }
 .cover.thumb .drawn-author { display: none; }
-.cover.hero-cover { width: 84px; flex: none; }
+.cover.hero-cover { width: 96px; flex: none; }
 .cover.large { width: 120px; flex: none; }
 .cover.large .drawn-title { font-size: calc(.95rem * var(--fit, 1)); }
 .cover.hero-cover .drawn-title { font-size: calc(.68rem * var(--fit, 1)); }

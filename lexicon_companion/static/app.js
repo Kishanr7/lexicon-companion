@@ -782,7 +782,7 @@ function drawnCover(b) {
   const hue = COVER_HUES[hashOf(b.title + "|" + (b.author || "")) % COVER_HUES.length];
   // A long single word ("Middlemarch") shrinks to fit instead of breaking mid-word.
   const longest = Math.max(...b.title.split(/\s+/).map((w) => w.length));
-  const fit = Math.min(1, 9 / Math.max(longest, 1)).toFixed(2);
+  const fit = Math.min(1, 8 / Math.max(longest, 1)).toFixed(2);
   return h("div", { class: "cover-art drawn", style: `--hue:${hue};--fit:${fit}` },
     h("span", { class: "drawn-title" }, b.title),
     b.author ? h("span", { class: "drawn-author" }, b.author) : null);
