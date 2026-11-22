@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-22: Free hosting
+
+### Added
+- One-script setup for a free Oracle Cloud server (or any Ubuntu server): HTTPS at
+  `<ip>.sslip.io` with no domain to buy, the password on, automatic deployment of each
+  new release, and a daily database backup kept 14 days. Step-by-step guide in
+  `docs/deploy.md`.
+
+### Fixed
+- Two saves of the same new word arriving at the same moment could collide, and one
+  failed until the phone retried it.
+
 ## [0.1.1] - 2026-11-22: Photos, calmer colours, password
 
 ### Added
@@ -61,6 +73,7 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Kishanr7/lexicon-companion/releases/tag/v0.1.0
