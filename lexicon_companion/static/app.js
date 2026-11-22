@@ -2,8 +2,8 @@
 // All text from the user or the dictionary goes into the page with textContent (via h()),
 // never innerHTML, so nothing pasted from a book can run as code.
 
-import { findSentences, readPhoto, splitSentences, tokens } from "./pagetext.js?v=0.1.3";
-import { takePhoto } from "./camera.js?v=0.1.3";
+import { findSentences, readPhoto, splitSentences, tokens } from "./pagetext.js?v=0.1.6";
+import { takePhoto } from "./camera.js?v=0.1.6";
 
 const VERSION = "0.1.3";
 const OUTBOX_KEY = "lc.outbox.v1";

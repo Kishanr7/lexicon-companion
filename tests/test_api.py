@@ -408,7 +408,7 @@ def test_app_shell_and_install_files_are_served(client):
     assert client.get("/sw.js").headers["content-type"].startswith("text/javascript")
     m = client.get("/manifest.webmanifest").json()
     assert m["display"] == "standalone" and {i["sizes"] for i in m["icons"]} >= {"192x192", "512x512"}
-    for icon in ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "icon.svg"]:
+    for icon in ["icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png", "icon.svg"]:
         assert client.get(f"/static/icons/{icon}").status_code == 200
 
 
