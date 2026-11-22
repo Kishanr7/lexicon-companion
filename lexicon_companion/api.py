@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import io
 import json
 from datetime import datetime, timezone
@@ -97,6 +98,10 @@ class PasswordIn(BaseModel):
     new: str | None = None
 
 
+class CoverSettingsIn(BaseModel):
+    google_books_key: str | None = None
+
+
 class InviteIn(BaseModel):
     kind: str = "join"
     user_id: int | None = None
@@ -114,6 +119,16 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     app.state.dictionary = provider
     app.state.accounts = accounts
     template = covers or Covers(Path(store.path).parent / "covers" if store else Path("."), "off")
+    key_file = (accounts.path.parent if accounts else Path(store.path).parent) / "google-books.key"
+
+    def google_key():
+        """Set by the admin under More, or LEXICON_GOOGLE_BOOKS_KEY on the server."""
+        try:
+            return key_file.read_text().strip() or None
+        except OSError:
+            return os.environ.get("LEXICON_GOOGLE_BOOKS_KEY") or None
+
+    template.google_key = google_key
     if store is not None:
         app.state.store = store
         app.state.covers = covers or Covers(Path(store.path).parent / "covers", "off")
@@ -133,7 +148,7 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
         if user_id not in stores:
             folder = accounts.user_dir(user_id)
             stores[user_id] = (Store(folder / "lexicon.sqlite"),
-                               Covers(folder / "covers", template.provider, template.client))
+                               Covers(folder / "covers", template.provider, template.client, google_key))
         return stores[user_id]
 
     def find_cover(src: dict) -> None:
@@ -298,6 +313,36 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
         if (src["title"], src["author"]) != (before["title"], before["author"]):
             find_cover(src)
         return src
+
+    @app.post("/api/sources/{source_id}/cover/find")
+    def find_cover_now(source_id: int):
+        src = S().get_source(source_id)
+        data = C().find(src["title"], src["author"]) if C().enabled else None
+        if not data:
+            return {"found": False, "source": src}
+        C().save(source_id, data)
+        S().set_cover(source_id, "online")
+        return {"found": True, "source": S().get_source(source_id)}
+
+    @app.get("/api/cover-settings")
+    def cover_settings(request: Request):
+        if accounts is not None and not request.state.user["is_admin"]:
+            raise NotFound("Only the admin can do that.")
+        return {"enabled": template.enabled, "google_books_key_set": bool(google_key())}
+
+    @app.put("/api/cover-settings")
+    def set_cover_settings(body: CoverSettingsIn, request: Request):
+        if accounts is not None and not request.state.user["is_admin"]:
+            raise NotFound("Only the admin can do that.")
+        key = (body.google_books_key or "").strip()
+        if key and (len(key) > 100 or not key.replace("-", "").replace("_", "").isalnum()):
+            raise Invalid("That doesn't look like a Google API key.", "google_books_key")
+        if key:
+            key_file.write_text(key)
+            key_file.chmod(0o600)
+        else:
+            key_file.unlink(missing_ok=True)
+        return {"enabled": template.enabled, "google_books_key_set": bool(google_key())}
 
     @app.get("/api/sources/{source_id}/cover")
     def get_cover(source_id: int):

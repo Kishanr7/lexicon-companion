@@ -15,6 +15,10 @@ from pathlib import Path
 import httpx
 
 SEARCH = "https://openlibrary.org/search.json"
+GOOGLE = "https://www.googleapis.com/books/v1/volumes"
+# Largest first. Google lists only the sizes it has for each book.
+GOOGLE_SIZES = ("extraLarge", "large", "medium", "small", "thumbnail", "smallThumbnail")
+MIN_COVER_BYTES = 3000  # smaller "images" are Google's "no cover" placeholders
 IMAGE = "https://covers.openlibrary.org/b/id/{id}-M.jpg"
 MAX_BYTES = 5 * 1024 * 1024
 TYPES = {b"\xff\xd8\xff": "jpg", b"\x89PNG": "png", b"RIFF": "webp"}
@@ -29,8 +33,11 @@ def sniff(data: bytes) -> str | None:
 
 
 class Covers:
-    def __init__(self, folder: Path, provider: str = "openlibrary", client: httpx.Client | None = None):
+    def __init__(self, folder: Path, provider: str = "openlibrary", client: httpx.Client | None = None,
+                 google_key=None):
+        """``google_key`` is a function returning the admin's Google Books API key, or None."""
         self.folder = Path(folder)
+        self.google_key = google_key or (lambda: None)
         self.provider = provider
         self.enabled = provider == "openlibrary"
         self.client = client or httpx.Client(timeout=httpx.Timeout(8.0, connect=4.0),
@@ -60,9 +67,47 @@ class Covers:
             (self.folder / f"{source_id}.{ext}").unlink(missing_ok=True)
 
     def find(self, title: str, author: str) -> bytes | None:
-        """Look the cover up on Open Library. Any failure just means 'no cover'."""
+        """The best cover available: Google Books (largest size) if a key is set, then
+        Open Library. Any failure just means 'no cover'."""
         if not self.enabled or not title:
             return None
+        return self.find_google(title, author) or self.find_openlibrary(title, author)
+
+    def _image(self, url: str) -> bytes | None:
+        r = self.client.get(url)
+        if r.status_code == 200 and sniff(r.content) and MIN_COVER_BYTES <= len(r.content) <= MAX_BYTES:
+            return r.content
+        return None
+
+    def find_google(self, title: str, author: str) -> bytes | None:
+        key = self.google_key()
+        if not key:
+            return None
+        try:
+            # With the author first; again without it, in case it's misspelt.
+            queries = [f'intitle:"{title}" inauthor:"{author}"'] if author else []
+            queries.append(f'intitle:"{title}"')
+            for q in queries:
+                items = self.client.get(GOOGLE, params={"q": q, "maxResults": 10, "key": key,
+                                                        "fields": "items(id,volumeInfo/imageLinks)"}).json().get("items", [])
+                for item in items:
+                    if not item.get("volumeInfo", {}).get("imageLinks"):
+                        continue
+                    # The full record lists the larger sizes; search results only the small ones.
+                    links = self.client.get(f"{GOOGLE}/{item['id']}", params={
+                        "key": key, "fields": "volumeInfo/imageLinks"}).json().get("volumeInfo", {}).get("imageLinks", {})
+                    links = links or item["volumeInfo"]["imageLinks"]
+                    for size in GOOGLE_SIZES:
+                        if links.get(size):
+                            url = links[size].replace("http://", "https://").replace("&edge=curl", "")
+                            data = self._image(url)
+                            if data:
+                                return data
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+        return None
+
+    def find_openlibrary(self, title: str, author: str) -> bytes | None:
         try:
             params = {"title": title, "limit": 5, "fields": "cover_i"}
             if author:
