@@ -1,7 +1,7 @@
 // Service worker: keeps the app itself (not your data) available offline so you can
 // open it and save words with no connection. Network first, so updates show at once.
-const CACHE = "lexicon-shell-v0.1.1";
-const SHELL = ["/", "/static/app.js?v=0.1.1", "/static/pagetext.js?v=0.1.1", "/static/styles.css?v=0.1.1", "/static/fonts/literata-latin-400-normal.woff2", "/static/fonts/literata-latin-600-normal.woff2", "/static/fonts/atkinson-hyperlegible-latin-400-normal.woff2", "/static/fonts/atkinson-hyperlegible-latin-700-normal.woff2", "/manifest.webmanifest",
+const CACHE = "lexicon-shell-v0.1.3";
+const SHELL = ["/", "/static/app.js?v=0.1.3", "/static/pagetext.js?v=0.1.3", "/static/camera.js?v=0.1.3", "/static/styles.css?v=0.1.3", "/static/fonts/literata-latin-400-normal.woff2", "/static/fonts/literata-latin-600-normal.woff2", "/static/fonts/atkinson-hyperlegible-latin-400-normal.woff2", "/static/fonts/atkinson-hyperlegible-latin-700-normal.woff2", "/manifest.webmanifest",
   "/static/icons/icon.svg", "/static/icons/icon-192.png", "/static/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

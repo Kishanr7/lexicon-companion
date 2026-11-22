@@ -2,9 +2,10 @@
 // All text from the user or the dictionary goes into the page with textContent (via h()),
 // never innerHTML, so nothing pasted from a book can run as code.
 
-import { findSentences, readPhoto, splitSentences, tokens } from "./pagetext.js?v=0.1.1";
+import { findSentences, readPhoto, splitSentences, tokens } from "./pagetext.js?v=0.1.3";
+import { takePhoto } from "./camera.js?v=0.1.3";
 
-const VERSION = "0.1.1";
+const VERSION = "0.1.3";
 const OUTBOX_KEY = "lc.outbox.v1";
 const DRAFT_KEY = "lc.draft.v1";
 
@@ -193,11 +194,13 @@ setInterval(() => { if (outbox.items().some((i) => !i.error)) flushOutbox(); }, 
 // Router
 
 const routes = [
-  [/^#?\/?$/, "capture", viewCapture],
+  [/^#?\/?$/, "books", viewShelves],
+  [/^#\/books$/, "books", viewShelves],
+  [/^#\/books\/(\d+)$/, "books", viewBook],
+  [/^#\/books\/(\d+)\/save$/, "capture", viewCapture],
+  [/^#\/save$/, "capture", viewQuickSave],
   [/^#\/words$/, "words", viewWords],
   [/^#\/words\/(\d+)$/, "words", viewWord],
-  [/^#\/books$/, "books", viewBooks],
-  [/^#\/books\/(\d+)$/, "books", viewBook],
   [/^#\/more$/, "more", viewMore],
 ];
 
@@ -283,9 +286,25 @@ async function getCurrent() {
   }
 }
 
-async function viewCapture() {
+// The Save tab: straight to the book you saved from last, or your shelves.
+async function viewQuickSave() {
   const current = await getCurrent();
-  if (!current) return firstBookView();
+  if (current) location.replace(`#/books/${current.id}/save`);
+  else location.replace("#/");
+  return h("div");
+}
+
+async function viewCapture(bookId) {
+  let current;
+  try {
+    current = (await api("PUT", "/api/current-source", { source_id: bookId })).source;
+    store("lc.current", current);
+  } catch (e) {
+    if (!(e instanceof OfflineError)) throw e;
+    const cached = load("lc.current", null);
+    current = cached && cached.id === bookId ? cached : load("lc.books", []).find((b) => b.id === bookId);
+    if (!current) throw e;
+  }
 
   const saved = load(DRAFT_KEY, null);
   const draft = saved && saved.source_id === current.id ? saved
@@ -322,13 +341,18 @@ async function viewCapture() {
 
   // -- photo of the page: read on the device, then tap the word -------------------------
   const photoInput = h("input", { type: "file", accept: "image/*", id: "photo-input", hidden: true });
-  const photoBtn = h("button", { type: "button", class: "link", id: "photo-btn" }, "📷 From a photo");
+  const photoBtn = h("button", { type: "button", class: "link", id: "photo-btn" }, "📷 Scan the page");
   const photoPanel = h("div", { id: "photo-panel", class: "card", hidden: true });
-  photoBtn.addEventListener("click", () => photoInput.click());
-  photoInput.addEventListener("change", async () => {
+  photoBtn.addEventListener("click", async () => {
+    const shot = await takePhoto({ title: "Hold the page flat and fill the frame" });
+    if (shot) readImage(shot);
+  });
+  photoInput.addEventListener("change", () => {
     const file = photoInput.files[0];
     photoInput.value = "";
-    if (!file) return;
+    if (file) readImage(file);
+  });
+  async function readImage(file) {
     photoPanel.hidden = false;
     const label = h("p", { class: "muted small", id: "photo-progress" }, "Getting the text reader ready…");
     const bar = h("progress", { max: "1", value: "0" });
@@ -342,7 +366,7 @@ async function viewCapture() {
     } catch (e) {
       photoPanel.replaceChildren(h("p", { class: "field-error", id: "photo-error" }, e.message || "Couldn't read that photo."));
     }
-  });
+  }
 
   function useSentence(text) {
     sentence.value = text;
@@ -386,7 +410,7 @@ async function viewCapture() {
       list.append(p);
     }
     const again = h("button", { type: "button", class: "link", id: "photo-again" }, "Another photo");
-    again.addEventListener("click", () => photoInput.click());
+    again.addEventListener("click", () => photoBtn.click());
     const clear = h("button", { type: "button", class: "link", id: "photo-clear" }, "Remove");
     clear.addEventListener("click", () => { pageText = ""; saveDraft(); renderPage(); });
     photoPanel.replaceChildren(h("p", { id: "photo-status" }, status),
@@ -663,9 +687,10 @@ function bookBar(current) {
   const change = h("button", { type: "button", id: "change-book" }, "Change");
   change.addEventListener("click", () => openBookPicker(current));
   return h("div", { class: "card book-bar" },
-    h("div", {}, h("div", { class: "muted small" }, "Reading"),
-      h("div", { class: "title", id: "current-book" }, current.title),
-      current.author ? h("div", { class: "muted small" }, current.author) : null),
+    h("a", { href: `#/books/${current.id}`, class: "book-bar-link" }, coverEl(current, "thumb"),
+      h("div", {}, h("div", { class: "muted small" }, "Saving words from"),
+        h("div", { class: "title", id: "current-book" }, current.title),
+        current.author ? h("div", { class: "muted small" }, current.author) : null)),
     change);
 }
 
@@ -679,10 +704,9 @@ async function openBookPicker(current) {
       h("strong", {}, b.title), b.author ? h("span", { class: "example" }, b.author) : null);
     btn.addEventListener("click", async () => {
       try {
-        await api("PUT", "/api/current-source", { source_id: b.id });
         store(DRAFT_KEY, undefined);
         dlg.close();
-        route();
+        location.hash = `#/books/${b.id}/save`;
       } catch (e) { toast(e.message); }
     });
     list.append(btn);
@@ -718,23 +742,88 @@ function firstBookView() {
   return h("div", {},
     h("h1", {}, "What are you reading?"),
     h("p", { class: "muted" }, "Add the book you're reading now. Every word you save is kept with its sentence, book and page."),
+    h("p", { id: "book-list", class: "muted small" }, "No books yet. Your shelves will fill up as you add them."),
     bookForm({
       submitLabel: "Start reading",
       onSave: async (title, author) => {
-        const b = await createBook(title, author);
-        await api("PUT", "/api/current-source", { source_id: b.id });
-        route();
+        const b = await createBook(title, author, "reading");
+        location.hash = `#/books/${b.id}/save`;
       },
     }));
 }
 
-async function createBook(title, author) {
+async function createBook(title, author, shelf = "reading") {
   try {
-    return await api("POST", "/api/sources", { title, author });
+    return await api("POST", "/api/sources", { title, author, shelf });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 409) return { id: e.data.source_id };
+    if (e instanceof ApiError && e.status === 409) {
+      await api("PATCH", `/api/sources/${e.data.source_id}`, { shelf });
+      return { id: e.data.source_id };
+    }
     throw e;
   }
+}
+
+// ---------------------------------------------------------------------------------
+// Covers: the real cover when the server found or was given one, otherwise one drawn
+// from the title, so every book on the shelf has a face.
+
+// Distinct, muted cloth-binding colours: brick, ochre, olive, forest, teal, navy, plum, wine, rust, slate.
+const COVER_HUES = [6, 40, 75, 140, 178, 220, 270, 330, 22, 200];
+
+function hashOf(text) {
+  let x = 2166136261; // FNV-1a, then a final mix, so similar titles get different colours
+  for (const c of text) x = Math.imul(x ^ c.codePointAt(0), 16777619);
+  x = Math.imul(x ^ (x >>> 15), 2246822507);
+  return (x ^ (x >>> 13)) >>> 0;
+}
+
+function drawnCover(b) {
+  const hue = COVER_HUES[hashOf(b.title + "|" + (b.author || "")) % COVER_HUES.length];
+  // A long single word ("Middlemarch") shrinks to fit instead of breaking mid-word.
+  const longest = Math.max(...b.title.split(/\s+/).map((w) => w.length));
+  const fit = Math.min(1, 9 / Math.max(longest, 1)).toFixed(2);
+  return h("div", { class: "cover-art drawn", style: `--hue:${hue};--fit:${fit}` },
+    h("span", { class: "drawn-title" }, b.title),
+    b.author ? h("span", { class: "drawn-author" }, b.author) : null);
+}
+
+function coverEl(b, size = "") {
+  const box = h("div", { class: `cover ${size}`.trim(), "aria-hidden": "true" });
+  if (b.cover) {
+    const img = h("img", { class: "cover-art", alt: "", loading: "lazy", decoding: "async",
+      src: `/api/sources/${b.id}/cover?v=${encodeURIComponent(b.updated_at || "")}` });
+    img.addEventListener("error", () => img.replaceWith(drawnCover(b)));
+    box.append(img);
+  } else {
+    box.append(drawnCover(b));
+  }
+  return box;
+}
+
+const SHELF_NAMES = { reading: "Reading now", want: "Want to read", finished: "Finished" };
+const SHELF_ORDER = ["reading", "want", "finished"];
+
+function bookTile(b) {
+  const words = b.word_count ? `${b.word_count} word${b.word_count === 1 ? "" : "s"}` : "No words yet";
+  return h("a", { class: "book", href: `#/books/${b.id}`, "data-book": b.id },
+    coverEl(b),
+    h("span", { class: "book-name" }, b.title),
+    h("span", { class: "book-meta" }, [b.author, words].filter(Boolean).join(" · ")));
+}
+
+function shelfPicker(value, onChange) {
+  const group = h("div", { class: "segmented", role: "radiogroup", "aria-label": "Shelf" });
+  for (const key of SHELF_ORDER) {
+    const btn = h("button", { type: "button", role: "radio", "aria-checked": key === value ? "true" : "false",
+      "data-shelf": key }, SHELF_NAMES[key]);
+    btn.addEventListener("click", () => {
+      group.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", x === btn ? "true" : "false"));
+      onChange(key);
+    });
+    group.append(btn);
+  }
+  return group;
 }
 
 // ---------------------------------------------------------------------------------
@@ -957,44 +1046,101 @@ function encounterForm(e) {
 // ---------------------------------------------------------------------------------
 // Books
 
-async function viewBooks() {
-  const [books, current] = await Promise.all([api("GET", "/api/sources"), getCurrent()]);
-  const adding = location.hash.includes("?new") || !books.length;
-  const formBox = h("div", { id: "add-book" });
-  const showForm = () => formBox.replaceChildren(bookForm({
-    submitLabel: "Add and start reading",
-    onSave: async (title, author) => {
-      const b = await createBook(title, author);
-      await api("PUT", "/api/current-source", { source_id: b.id });
-      store(DRAFT_KEY, undefined);
-      toast("Book added. You're reading it now.");
-      location.hash = "#/";
-    },
-  }));
+async function viewShelves() {
+  const books = await api("GET", "/api/sources");
+  store("lc.books", books);
+  if (!books.length) return firstBookView();
+
+  const addBox = h("div", { id: "add-book" });
   const addBtn = h("button", { type: "button", class: "primary", id: "new-book" }, "＋ Add a book");
-  addBtn.addEventListener("click", () => { showForm(); addBtn.hidden = true; formBox.querySelector("input")?.focus(); });
-  if (adding) { showForm(); addBtn.hidden = true; }
-  const list = h("ul", { class: "list", id: "book-list" }, ...books.map((b) => h("li", {}, h("a", { class: "item", href: `#/books/${b.id}` },
-    h("div", { class: "head" }, b.title, current && current.id === b.id ? h("span", { class: "muted" }, "  · reading") : null),
-    h("div", { class: "meta" }, [b.author, `${b.word_count} word${b.word_count === 1 ? "" : "s"}`].filter(Boolean).join(" · "))))));
-  if (!books.length) list.append(h("li", { class: "empty" }, "No books yet. Add the one you're reading."));
-  return h("div", {}, h("h1", {}, "Books"), addBtn, formBox, list);
+  const showForm = () => {
+    let shelf = new URLSearchParams(location.hash.split("?")[1] || "").get("shelf") || "reading";
+    const submitLabels = { reading: "Add and start reading", want: "Add to Want to read", finished: "Add to Finished" };
+    const form = bookForm({
+      submitLabel: submitLabels[shelf],
+      onSave: async (title, author) => {
+        const b = await createBook(title, author, shelf);
+        store(DRAFT_KEY, undefined);
+        if (shelf === "reading") location.hash = `#/books/${b.id}/save`;
+        else { toast(`Added to ${SHELF_NAMES[shelf]}.`); location.hash = "#/"; route(); }
+      },
+    });
+    const submit = form.querySelector("button[type=submit]");
+    form.prepend(h("label", {}, "Shelf"), shelfPicker(shelf, (v) => { shelf = v; submit.textContent = submitLabels[v]; }));
+    addBox.replaceChildren(h("div", { class: "card" }, form));
+    addBtn.hidden = true;
+    addBox.querySelector("#book-title")?.focus();
+  };
+  addBtn.addEventListener("click", showForm);
+  if (location.hash.includes("?new")) setTimeout(showForm, 0);
+
+  // The book you're most likely holding: saving from it is one tap away.
+  const reading = books.filter((b) => b.shelf === "reading");
+  const hero = reading.length ? h("section", { class: "hero card", id: "continue" },
+    coverEl(reading[0], "hero-cover"),
+    h("div", { class: "hero-text" },
+      h("div", { class: "muted small" }, "Continue reading"),
+      h("a", { class: "hero-title", href: `#/books/${reading[0].id}` }, reading[0].title),
+      reading[0].author ? h("div", { class: "muted small" }, reading[0].author) : null,
+      h("a", { class: "button primary", id: "hero-save", href: `#/books/${reading[0].id}/save` }, "＋ Save a word"))) : null;
+
+  const shelves = h("div", { id: "book-list" });
+  for (const key of SHELF_ORDER) {
+    const onShelf = books.filter((b) => b.shelf === key);
+    const add = h("a", { class: "shelf-add", href: `#/?new&shelf=${key}`, "aria-label": `Add a book to ${SHELF_NAMES[key]}` }, "＋");
+    shelves.append(h("section", { class: "shelf-section", "data-shelf": key },
+      h("div", { class: "shelf-head" }, h("h2", {}, SHELF_NAMES[key], h("span", { class: "count" }, String(onShelf.length))), add),
+      onShelf.length
+        ? h("div", { class: "shelf" }, ...onShelf.map(bookTile))
+        : h("p", { class: "muted small shelf-empty" },
+          { reading: "Nothing on the go. Move a book here when you start it.",
+            want: "Books you'd like to read next.",
+            finished: "Books you've finished, with every word you met in them." }[key])));
+  }
+  return h("div", {}, h("div", { class: "page-head" }, h("h1", {}, "Your shelves"), addBtn), addBox, hero, shelves);
 }
 
 async function viewBook(id) {
-  const [b, current] = await Promise.all([api("GET", `/api/sources/${id}`), getCurrent()]);
-  const header = h("div", {}, h("h1", { id: "book-title-h" }, b.title), b.author ? h("p", { class: "muted" }, b.author) : null,
-    h("p", { class: "muted small" }, `${b.word_count} word${b.word_count === 1 ? "" : "s"} · ${b.encounters.length} saved sentence${b.encounters.length === 1 ? "" : "s"}`));
-  const reading = current && current.id === id;
-  const readBtn = h("button", { type: "button", class: reading ? "" : "primary", id: "read-this", disabled: reading }, reading ? "Reading now" : "Read this book");
-  readBtn.addEventListener("click", async () => {
-    try { await api("PUT", "/api/current-source", { source_id: id }); store(DRAFT_KEY, undefined); location.hash = "#/"; } catch (e) { toast(e.message); }
-  });
-  const editBtn = h("button", { type: "button", id: "edit-book" }, "Edit");
+  const b = await api("GET", `/api/sources/${id}`);
+  const n = b.encounters.length;
+  const header = h("div", { class: "book-head" }, coverEl(b, "large"),
+    h("div", { class: "book-head-text" },
+      h("h1", { id: "book-title-h" }, b.title),
+      b.author ? h("p", { class: "muted" }, b.author) : null,
+      h("p", { class: "muted small" }, `${b.word_count} word${b.word_count === 1 ? "" : "s"} · ${n} saved sentence${n === 1 ? "" : "s"}`),
+      shelfPicker(b.shelf, async (shelf) => {
+        try { await api("PATCH", `/api/sources/${id}`, { shelf }); toast(`Moved to ${SHELF_NAMES[shelf]}.`); }
+        catch (e) { toast(e.message); route(); }
+      })));
+
+  const saveBtn = h("a", { class: "button primary block", id: "save-from-book", href: `#/books/${id}/save` }, "＋ Save a word from this book");
+
+  const list = h("ul", { class: "list", id: "book-words" }, ...b.encounters.map((e) => h("li", {}, h("a", { class: "item", href: `#/words/${e.word_id}` },
+    h("div", { class: "head" }, e.headword, e.page ? h("span", { class: "muted" }, `  p.${e.page}`) : null),
+    h("div", { class: "sentence small" }, highlight(e.sentence, e.surface_form || e.headword)),
+    h("div", { class: "def" }, e.definition || h("span", { class: "muted" }, "No meaning chosen yet"))))));
+  if (!n) list.append(h("li", { class: "empty" }, "No words saved from this book yet."));
+
+  // Less frequent actions, tucked away.
+  const editBtn = h("button", { type: "button", id: "edit-book" }, "Edit title or author");
   editBtn.addEventListener("click", () => {
-    header.replaceWith(bookForm({ title: b.title, author: b.author, submitLabel: "Save book", onSave: async (title, author) => {
-      await api("PATCH", `/api/sources/${id}`, { title, author }); route(); } }));
-    editBtn.hidden = true;
+    header.querySelector(".book-head-text").replaceWith(bookForm({ title: b.title, author: b.author, submitLabel: "Save book",
+      onSave: async (title, author) => { await api("PATCH", `/api/sources/${id}`, { title, author }); route(); } }));
+  });
+  const coverBtn = h("button", { type: "button", id: "cover-photo" }, "📷 Photograph the cover");
+  coverBtn.addEventListener("click", async () => {
+    const shot = await takePhoto({ title: "Fit the book's cover in the frame" });
+    if (!shot) return;
+    try {
+      const res = await fetch(`/api/sources/${id}/cover`, { method: "PUT", body: shot });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't save the cover.");
+      toast("Cover saved.");
+      route();
+    } catch (e) { toast(e instanceof TypeError ? "No connection. Try again when you're online." : e.message); }
+  });
+  const removeCover = b.cover ? h("button", { type: "button", id: "cover-remove" }, "Remove cover") : null;
+  removeCover?.addEventListener("click", async () => {
+    try { await api("DELETE", `/api/sources/${id}/cover`); route(); } catch (e) { toast(e.message); }
   });
   const delBtn = h("button", { type: "button", class: "danger", id: "delete-book" }, "Delete book");
   delBtn.addEventListener("click", async () => {
@@ -1012,11 +1158,11 @@ async function viewBook(id) {
       location.hash = "#/books";
     } catch (e) { toast(e.message); }
   });
-  const list = h("ul", { class: "list", id: "book-words" }, ...b.encounters.map((e) => h("li", {}, h("a", { class: "item", href: `#/words/${e.word_id}` },
-    h("div", { class: "head" }, e.headword, e.page ? h("span", { class: "muted" }, `  p.${e.page}`) : null),
-    h("div", { class: "def" }, e.definition || h("span", { class: "muted" }, "No meaning chosen yet"))))));
-  if (!b.encounters.length) list.append(h("li", { class: "empty" }, "No words saved from this book yet."));
-  return h("div", {}, header, h("div", { class: "actions" }, readBtn, editBtn, delBtn), h("h2", {}, "Words from this book"), list);
+  const manage = h("details", { class: "manage" }, h("summary", {}, "Manage this book"),
+    h("div", { class: "actions" }, editBtn, coverBtn, removeCover, delBtn));
+
+  return h("div", {}, h("a", { href: "#/", class: "back" }, "‹ Shelves"), header, saveBtn,
+    h("h2", {}, `Words from this book (${n})`), list, manage);
 }
 
 // ---------------------------------------------------------------------------------
@@ -1028,6 +1174,48 @@ function signOutButton() {
     try { await api("POST", "/api/logout"); route(); } catch (e) { toast(e.message); }
   });
   return b;
+}
+
+// -- reading appearance: theme, font and size, remembered on this device ---------------
+
+const APPEARANCE_KEY = "lc.appearance";
+const APPEARANCE = {
+  theme: { label: "Page", options: { auto: "Auto", paper: "Paper", sepia: "Sepia", night: "Night" } },
+  font: { label: "Font", options: { literata: "Literata", atkinson: "Atkinson", system: "This device's" } },
+  size: { label: "Text size", options: { s: "A−", m: "A", l: "A+" } },
+};
+
+function appearance() {
+  return { theme: "auto", font: "literata", size: "m", ...load(APPEARANCE_KEY, {}) };
+}
+
+function applyAppearance(a = appearance()) {
+  const root = document.documentElement;
+  root.dataset.theme = a.theme;
+  root.dataset.font = a.font;
+  root.dataset.size = a.size;
+}
+
+function appearanceSettings() {
+  const box = h("div", { class: "card appearance", id: "appearance" });
+  const current = appearance();
+  for (const [key, { label, options }] of Object.entries(APPEARANCE)) {
+    const group = h("div", { class: "segmented", role: "radiogroup", "aria-label": label, id: `appearance-${key}` });
+    for (const [value, text] of Object.entries(options)) {
+      const btn = h("button", { type: "button", role: "radio", "data-value": value,
+        "aria-checked": current[key] === value ? "true" : "false" }, text);
+      btn.addEventListener("click", () => {
+        const next = { ...appearance(), [key]: value };
+        store(APPEARANCE_KEY, next);
+        applyAppearance(next);
+        group.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", x === btn ? "true" : "false"));
+      });
+      group.append(btn);
+    }
+    box.append(h("label", {}, label), group);
+  }
+  box.append(h("p", { class: "sentence sample" }, "“It was a bright cold day in April, and the clocks were striking thirteen.”"));
+  return box;
 }
 
 async function viewMore() {
@@ -1059,6 +1247,8 @@ async function viewMore() {
   return h("div", {},
     h("h1", {}, "More"),
     sync,
+    h("h2", {}, "Reading appearance"),
+    appearanceSettings(),
     h("h2", {}, "Export your data"),
     h("p", { class: "muted" }, "Your words are yours. Download everything at any time."),
     h("div", { class: "actions" },
@@ -1076,6 +1266,7 @@ async function viewMore() {
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
+applyAppearance();
 updateBanner();
 flushOutbox();
 route();
