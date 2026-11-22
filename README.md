@@ -87,9 +87,12 @@ screen** and open it with no connection, browsers require HTTPS. Two easy ways:
   `https://…ts.net` address on your phone.
 - **Caddy** on a server with a domain: `caddy reverse-proxy --from words.example.com --to localhost:8000`.
 
-With no password set, anyone who can reach the address can use the app, which is fine
-on your home Wi-Fi or Tailscale. **Before putting it anywhere public, set
-`LEXICON_PASSWORD`**: each device then signs in once and stays signed in.
+**Accounts.** The first person to open the app creates the admin account; others join
+through an invite link from **More → People** (each link works once, for 7 days). Every
+reader has their own shelves and words. **Before putting it anywhere public, set
+`LEXICON_PASSWORD`**: it becomes the setup code needed to create the admin account, so a
+stranger can't claim your server first. Forgotten passwords are reset with a link the
+admin creates; no email service is involved.
 
 ### Host it online
 
@@ -121,7 +124,7 @@ All optional, in `.env` or as environment variables (see `.env.example`):
 | `LEXICON_DATA_DIR` | `data` | Where the database is kept |
 | `LEXICON_DICTIONARY` | `free` | `free` = Free Dictionary API, `off` = no lookups |
 | `LEXICON_COVERS` | `openlibrary` | `off` = no cover lookups (covers are drawn from the title) |
-| `LEXICON_PASSWORD` | *(none)* | Require this password once per device (set it on any public host) |
+| `LEXICON_PASSWORD` | *(none)* | Setup code for the admin account (set it on any public host) |
 
 ## Free mode and AI mode
 
