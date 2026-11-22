@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.1.7] - 2026-11-22: The new icon, for real
+## [0.1.7] - 2026-11-23: The new icon, for real
 
 ### Fixed
 - Browsers kept showing the old icon after v0.1.6, because they cache a favicon by its
