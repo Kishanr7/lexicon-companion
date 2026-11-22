@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-22: Better covers
+
+### Added
+- Covers from **Google Books** first, in the largest size it has, then Open Library.
+  Needs a free Google Books API key, which the admin pastes under More → Book covers
+  (the key stays on the server and is never shown again). Finds far more books,
+  including Indian editions, and still matches when the author is misspelt.
+- **Find cover online** on every book (Manage this book), for books added before.
+
 ## [0.1.4] - 2026-11-22: Accounts
 
 ### Added
@@ -105,7 +114,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.1...v0.1.2

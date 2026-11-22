@@ -1178,6 +1178,18 @@ async function viewBook(id) {
       route();
     } catch (e) { toast(e instanceof TypeError ? "No connection. Try again when you're online." : e.message); }
   });
+  const findCover = h("button", { type: "button", id: "cover-find" }, "🔎 Find cover online");
+  findCover.addEventListener("click", async () => {
+    findCover.disabled = true;
+    findCover.textContent = "Searching…";
+    try {
+      const r = await api("POST", `/api/sources/${id}/cover/find`, {}, { timeout: 40000 });
+      toast(r.found ? "Cover found." : "No cover found online. Check the title and author, or photograph your copy.");
+      if (r.found) route();
+    } catch (e) { toast(e.message); }
+    findCover.disabled = false;
+    findCover.textContent = "🔎 Find cover online";
+  });
   const removeCover = b.cover ? h("button", { type: "button", id: "cover-remove" }, "Remove cover") : null;
   removeCover?.addEventListener("click", async () => {
     try { await api("DELETE", `/api/sources/${id}/cover`); route(); } catch (e) { toast(e.message); }
@@ -1199,7 +1211,7 @@ async function viewBook(id) {
     } catch (e) { toast(e.message); }
   });
   const manage = h("details", { class: "manage" }, h("summary", {}, "Manage this book"),
-    h("div", { class: "actions" }, editBtn, coverBtn, removeCover, delBtn));
+    h("div", { class: "actions" }, editBtn, findCover, coverBtn, removeCover, delBtn));
 
   return h("div", {}, h("a", { href: "#/", class: "back" }, "‹ Shelves"), header, saveBtn,
     h("h2", {}, `Words from this book (${n})`), list, manage);
@@ -1224,6 +1236,36 @@ function linkBox(url) {
     catch (_) { input.select(); toast("Select the link and copy it."); }
   });
   return h("div", { class: "row" }, h("div", { class: "grow" }, input), copy);
+}
+
+// Admin: the Google Books key that finds the best covers (the key itself never comes back).
+function coverSettings(session) {
+  if (session?.accounts && !session.user?.is_admin) return null;
+  const box = h("div", { id: "cover-settings" });
+  api("GET", "/api/cover-settings").then((cs) => {
+    if (!cs.enabled) return;
+    const key = h("input", { type: "password", id: "google-key", autocomplete: "off", spellcheck: "false",
+      placeholder: cs.google_books_key_set ? "A key is saved (hidden)" : "Paste your Google Books API key" });
+    const save = h("button", { type: "submit", class: "primary" }, "Save key");
+    const clear = cs.google_books_key_set ? h("button", { type: "button", id: "google-key-remove" }, "Remove key") : null;
+    const form = h("form", { class: "card", novalidate: true },
+      h("p", { class: "muted small" }, cs.google_books_key_set
+        ? "Covers come from Google Books first (largest size), then Open Library."
+        : "Covers come from Open Library, which misses many books. A free Google Books API key finds far more, including Indian editions."),
+      h("label", { for: "google-key" }, "Google Books API key"), key,
+      h("p", { class: "muted small" }, "Free: Google Cloud Console → create a project → enable “Books API” → Credentials → Create API key. Only your server uses it."),
+      h("div", { class: "actions" }, save, clear));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try { await api("PUT", "/api/cover-settings", { google_books_key: key.value }); toast("Key saved. Use “Find cover online” on any book."); route(); }
+      catch (ex) { toast(ex.message); }
+    });
+    clear?.addEventListener("click", async () => {
+      try { await api("PUT", "/api/cover-settings", { google_books_key: "" }); route(); } catch (ex) { toast(ex.message); }
+    });
+    box.replaceChildren(h("h2", {}, "Book covers"), form);
+  }).catch(() => {});
+  return box;
 }
 
 function accountSection(session) {
@@ -1356,6 +1398,7 @@ async function viewMore() {
   return h("div", {},
     h("h1", {}, "More"),
     sync,
+    coverSettings(session),
     h("h2", {}, "Reading appearance"),
     appearanceSettings(),
     h("h2", {}, "Export your data"),

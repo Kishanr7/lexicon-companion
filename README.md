@@ -142,9 +142,10 @@ optional and switch on only when you add your own API key.
 - Photos of pages are read **on your device** (Tesseract, bundled with the app). The
   photo is never uploaded, not even to your own server; only the sentence you save is.
 - Fonts are bundled too, so no font service sees your visits.
-- Book covers are looked up once by **your server** on Open Library (the Internet
-  Archive's free catalogue), sending only the book's title and author. Your phone never
-  contacts it. `LEXICON_COVERS=off` turns this off.
+- Book covers are looked up by **your server**, sending only the book's title and
+  author: on Google Books if you've added a free API key under More → Book covers (best
+  coverage), then on Open Library (the Internet Archive's free catalogue). Your phone
+  never contacts either. `LEXICON_COVERS=off` turns this off.
 - No accounts, no analytics, no telemetry.
 - Back up by copying `data/lexicon.sqlite`, or use **More → Download JSON**.
 

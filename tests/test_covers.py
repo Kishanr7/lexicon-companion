@@ -87,3 +87,84 @@ def test_deleting_a_book_deletes_its_cover(client, book, store):
     client.put(f"/api/sources/{book['id']}/cover", content=JPEG)
     client.delete(f"/api/sources/{book['id']}")
     assert client.app.state.covers.path(book["id"]) is None
+
+
+BIG = b"\xff\xd8\xff\xe0" + b"1" * 5000      # a real-sized cover
+PLACEHOLDER = b"\x89PNG\r\n\x1a\n" + b"0" * 900  # Google's tiny "no cover" image
+
+
+def fake_google(seen, links, items=True, ol_cover=None):
+    def handler(request: httpx.Request):
+        seen.append(str(request.url))
+        path = request.url.path
+        if path == "/books/v1/volumes":
+            q = request.url.params["q"]
+            has = items and ("inauthor" not in q or "Datta" in q)  # the misspelt author finds nothing
+            return httpx.Response(200, json={"items": [{"id": "abc", "volumeInfo": {"imageLinks": {"thumbnail": "http://books.google/t&edge=curl"}}}]} if has else {})
+        if path == "/books/v1/volumes/abc":
+            return httpx.Response(200, json={"volumeInfo": {"imageLinks": links}})
+        if path == "/search.json":
+            return httpx.Response(200, json={"docs": [{"cover_i": 9}] if ol_cover else []})
+        if "large" in str(request.url):
+            return httpx.Response(200, content=BIG)
+        if "small" in str(request.url) or "/t" in path:
+            return httpx.Response(200, content=PLACEHOLDER)
+        return httpx.Response(200, content=ol_cover or b"")
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_google_books_gives_the_largest_cover(tmp_path):
+    seen = []
+    client = fake_google(seen, {"small": "http://img/small", "large": "http://img/large&edge=curl"})
+    covers = Covers(tmp_path, "openlibrary", client, google_key=lambda: "KEY123")
+    assert covers.find("The Boy with a Broken Heart", "Durjoy Datta") == BIG
+    assert any(u.startswith("https://img/large") and "edge=curl" not in u for u in seen)
+
+
+def test_misspelt_author_still_finds_the_book(tmp_path):
+    seen = []
+    covers = Covers(tmp_path, "openlibrary", fake_google(seen, {"large": "http://img/large"}), google_key=lambda: "K")
+    assert covers.find("The Boy with a Broken Heart", "Durjoy Dutta") == BIG
+    assert sum("inauthor" in u for u in seen) == 1  # retried on title only
+
+
+def test_google_placeholder_is_ignored_and_open_library_is_the_fallback(tmp_path):
+    seen = []
+    covers = Covers(tmp_path, "openlibrary", fake_google(seen, {"small": "http://img/small"}, ol_cover=BIG), google_key=lambda: "K")
+    assert covers.find("Middlemarch", "") == BIG and any("/search.json" in u for u in seen)
+
+
+def test_without_a_key_google_is_never_asked(tmp_path):
+    seen = []
+    Covers(tmp_path, "openlibrary", fake_google(seen, {"large": "http://img/large"})).find("Dune", "")
+    assert not any("googleapis" in u for u in seen)
+
+
+def test_find_cover_online_for_an_existing_book(store, tmp_path):
+    seen = []
+    covers = Covers(tmp_path / "c", "openlibrary", fake_google(seen, {"large": "http://img/large"}))
+    c = TestClient(create_app(store, "off", covers=covers))
+    b = c.post("/api/sources", json={"title": "The Boy with a Broken Heart", "author": "Durjoy Dutta"}).json()
+    assert c.post(f"/api/sources/{b['id']}/cover/find").json()["found"] is False  # no key yet
+    assert c.put("/api/cover-settings", json={"google_books_key": "<script>"}).status_code == 422
+    r = c.put("/api/cover-settings", json={"google_books_key": "AIzaTestKey_123-abc"}).json()
+    assert r == {"enabled": True, "google_books_key_set": True}
+    assert "AIza" not in c.get("/api/cover-settings").text  # the key is never sent back
+    found = c.post(f"/api/sources/{b['id']}/cover/find").json()
+    assert found["found"] and found["source"]["cover"] == "online"
+    assert c.get(f"/api/sources/{b['id']}/cover").content == BIG
+    assert c.put("/api/cover-settings", json={"google_books_key": ""}).json()["google_books_key_set"] is False
+
+
+def test_only_the_admin_sees_cover_settings(tmp_path):
+    from lexicon_companion.accounts import Accounts
+    accounts = Accounts(tmp_path / "accounts.sqlite")
+    app = create_app(None, "off", accounts=accounts, covers=Covers(tmp_path / "c", "openlibrary"))
+    a = TestClient(app)
+    a.post("/api/setup", json={"username": "kishan", "password": "a long enough password"})
+    code = a.post("/api/invites", json={"kind": "join"}).json()["code"]
+    b = TestClient(app)
+    b.post("/api/join", json={"code": code, "username": "friend", "password": "a long enough password"})
+    assert a.get("/api/cover-settings").status_code == 200
+    assert b.get("/api/cover-settings").status_code == 404
+    assert b.put("/api/cover-settings", json={"google_books_key": "x"}).status_code == 404
