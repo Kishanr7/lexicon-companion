@@ -456,8 +456,13 @@ def test_front_end_asset_versions_match_the_release():
     from lexicon_companion import __version__
 
     static = Path(__file__).resolve().parent.parent / "lexicon_companion" / "static"
-    for name in ["index.html", "app.js", "sw.js"]:
+    for name in ["index.html", "app.js", "sw.js", "manifest.webmanifest"]:
         text = (static / name).read_text(encoding="utf-8")
         found = set(re.findall(r"\?v=(\d+\.\d+\.\d+)", text))
         assert found == {__version__}, (name, found)
     assert f'"lexicon-shell-v{__version__}"' in (static / "sw.js").read_text(encoding="utf-8")
+    # Bug (v0.1.6): browsers keep a favicon for its URL, so the new icon never showed
+    # until the icon links carried the version too.
+    index = (static / "index.html").read_text(encoding="utf-8")
+    assert f"/static/icons/icon.svg?v={__version__}" in index
+    assert f"/static/icons/apple-touch-icon.png?v={__version__}" in index

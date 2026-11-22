@@ -9,7 +9,7 @@ from tests.e2e.conftest import free_port
 
 def test_version():
     out = subprocess.run([sys.executable, "-m", "lexicon_companion", "--version"], capture_output=True, text=True)
-    assert out.stdout.strip() == "lexicon-companion 0.1.6"
+    assert out.stdout.strip() == "lexicon-companion 0.1.7"
 
 
 # Bug (fresh-clone check): with output redirected to a log, the startup lines (where
@@ -29,7 +29,7 @@ def test_startup_lines_appear_immediately_in_a_log(tmp_path):
             except OSError:
                 time.sleep(0.1)
         text = (tmp_path / "run.log").read_text()
-        assert "lexicon-companion 0.1.6" in text and f"http://localhost:{port}" in text
+        assert "lexicon-companion 0.1.7" in text and f"http://localhost:{port}" in text
         assert (tmp_path / "d" / "accounts.sqlite").exists()
     finally:
         proc.terminate()

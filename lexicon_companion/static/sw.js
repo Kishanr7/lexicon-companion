@@ -1,8 +1,8 @@
 // Service worker: keeps the app itself (not your data) available offline so you can
 // open it and save words with no connection. Network first, so updates show at once.
-const CACHE = "lexicon-shell-v0.1.6";
-const SHELL = ["/", "/static/app.js?v=0.1.6", "/static/pagetext.js?v=0.1.6", "/static/camera.js?v=0.1.6", "/static/styles.css?v=0.1.6", "/static/fonts/literata-latin-400-normal.woff2", "/static/fonts/literata-latin-600-normal.woff2", "/static/fonts/atkinson-hyperlegible-latin-400-normal.woff2", "/static/fonts/atkinson-hyperlegible-latin-700-normal.woff2", "/manifest.webmanifest",
-  "/static/icons/icon.svg", "/static/icons/icon-192.png", "/static/icons/icon-512.png", "/static/icons/icon-maskable-512.png"];
+const CACHE = "lexicon-shell-v0.1.7";
+const SHELL = ["/", "/static/app.js?v=0.1.7", "/static/pagetext.js?v=0.1.7", "/static/camera.js?v=0.1.7", "/static/styles.css?v=0.1.7", "/static/fonts/literata-latin-400-normal.woff2", "/static/fonts/literata-latin-600-normal.woff2", "/static/fonts/atkinson-hyperlegible-latin-400-normal.woff2", "/static/fonts/atkinson-hyperlegible-latin-700-normal.woff2", "/manifest.webmanifest",
+  "/static/icons/icon.svg?v=0.1.7", "/static/icons/icon-192.png?v=0.1.7", "/static/icons/icon-512.png?v=0.1.7", "/static/icons/icon-maskable-512.png?v=0.1.7"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

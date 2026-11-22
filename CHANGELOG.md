@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-11-22: The new icon, for real
+
+### Fixed
+- Browsers kept showing the old icon after v0.1.6, because they cache a favicon by its
+  address and the address hadn't changed. The icon links now carry the version, so a new
+  icon shows as soon as the app updates.
+
 ## [0.1.6] - 2026-11-22: New icon and polish
 
 ### Added
@@ -138,7 +145,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.3...v0.1.4
