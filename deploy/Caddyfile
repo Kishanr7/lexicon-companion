@@ -1,0 +1,5 @@
+# Caddy gets and renews the HTTPS certificate for LEXICON_DOMAIN automatically.
+{$LEXICON_DOMAIN} {
+	encode gzip
+	reverse_proxy lexicon:8000
+}

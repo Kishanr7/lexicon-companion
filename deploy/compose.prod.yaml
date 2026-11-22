@@ -1,0 +1,28 @@
+# Production: the app behind Caddy, which provides HTTPS. Used by deploy/update.sh.
+#   docker compose -f deploy/compose.prod.yaml --env-file deploy/.env up -d
+services:
+  lexicon:
+    build: ..
+    image: lexicon-companion
+    environment:
+      LEXICON_PASSWORD: ${LEXICON_PASSWORD:?Set LEXICON_PASSWORD in deploy/.env}
+      LEXICON_DICTIONARY: ${LEXICON_DICTIONARY:-free}
+    volumes:
+      - lexicon-data:/data
+    restart: unless-stopped
+  caddy:
+    image: caddy:2.10
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LEXICON_DOMAIN: ${LEXICON_DOMAIN:?Set LEXICON_DOMAIN in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - lexicon
+    restart: unless-stopped
+volumes:
+  lexicon-data:
+  caddy-data:

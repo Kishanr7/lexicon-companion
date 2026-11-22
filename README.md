@@ -103,6 +103,10 @@ persistent disk. Static hosts such as Netlify or GitHub Pages can't run it. Good
 
 Prices change; check each provider. Whatever you choose, set `LEXICON_PASSWORD`.
 
+**Free, step by step:** [docs/deploy.md](docs/deploy.md) sets it up on an Oracle Cloud
+Always Free server (or any Ubuntu server) with HTTPS, automatic updates on each release
+and daily backups, from one setup script.
+
 ### Settings
 
 All optional, in `.env` or as environment variables (see `.env.example`):

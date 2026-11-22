@@ -38,3 +38,7 @@ tmp/
 # OS
 .DS_Store
 Thumbs.db
+
+# Server secrets written by deploy/cloud-init.sh
+deploy/.env
+deploy/cloud-init.local.sh
