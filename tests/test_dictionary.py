@@ -87,3 +87,21 @@ def test_suffix_fragment_pronunciations_are_skipped():
     assert parse_free_dictionary(payload)[0].phonetic == "/ˈɒbdjʊɹət/"
     only_fragment = [{**payload[0], "phonetics": [{"text": "/-ət/"}]}]
     assert parse_free_dictionary(only_fragment)[0].phonetic == ""
+
+
+# Issue #9: Wiktionary lists many inflections on their own ("simple past tense and past
+# participle of mollify"), so the base-form fallback never ran and they were saved apart.
+def test_inflection_with_its_own_entry_is_saved_under_the_base_word():
+    d = FixtureDictionary(FIXTURE_DICT)
+    r = lookup_with_inflections(d, "mollified")
+    assert r.status == "ok" and r.matched == "mollify" and r.entries[0].headword == "mollify"
+    assert lookup_with_inflections(d, "Mollified,").matched == "mollify"
+    assert lookup_with_inflections(d, "obdurately").matched == "obdurate"
+
+
+def test_genuinely_different_words_are_not_folded_into_another():
+    d = FixtureDictionary(FIXTURE_DICT)
+    # "found" points at "find", which no suffix rule links to it
+    assert lookup_with_inflections(d, "found").matched == "found"
+    # "building" is also a noun of its own
+    assert lookup_with_inflections(d, "building").matched == "building"

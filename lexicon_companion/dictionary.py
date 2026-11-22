@@ -15,6 +15,7 @@ Providers:
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +24,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .text import lemma_candidates, word_key
+from .text import lemma_candidates, related, word_key
 
 
 @dataclass
@@ -194,12 +195,50 @@ def make_provider(spec: str) -> Provider:
     raise ValueError(f"Unknown dictionary provider {spec!r}; use 'free', 'off' or 'fixture:PATH'.")
 
 
+# Wiktionary gives many inflected forms an entry of their own whose only meaning points
+# at the base word: "simple past tense and past participle of ameliorate", "plural of
+# ...", "In an obdurate manner." These patterns pick out that base word.
+_FORM_OF = re.compile(
+    r"\b(?:plural|singular|tense|participle|comparative|superlative|inflection)\b[^.;]*?\bof\s+"
+    r"([a-z][a-z'-]*)\s*[.;:]?\s*$"
+)
+_MANNER_OF = re.compile(r"^in an? ([a-z][a-z'-]*) (?:manner|way)\s*[.;]?\s*$")
+
+
+def form_of_base(lookup: Lookup, key: str) -> str:
+    """The base word when *every* meaning found for ``key`` just points at it, else "".
+
+    Only a base that looks like an inflection of ``key`` counts, so "found" (past tense
+    of "find") or "building" (also a noun) are never folded into another word.
+    """
+    bases = set()
+    for entry in lookup.entries:
+        for sense in entry.senses:
+            text = sense.definition.strip().lower()
+            m = _FORM_OF.search(text) or _MANNER_OF.match(text)
+            if not m:
+                return ""
+            bases.add(m.group(1))
+    if len(bases) != 1:
+        return ""
+    base = bases.pop()
+    return base if related(key, base) else ""
+
+
 def lookup_with_inflections(provider: Provider, term: str) -> Lookup:
-    """Look the term up; if unknown, try its likely base forms (ameliorated -> ameliorate)."""
+    """Look the term up; if unknown, or if it is only listed as an inflection, use the
+    base form instead (ameliorated -> ameliorate). ``matched`` says which form was used."""
     first = provider.fetch(term)
+    if first.status == "ok":
+        first.matched = term
+        base = form_of_base(first, word_key(term))
+        if base:
+            result = provider.fetch(base)
+            if result.status == "ok":
+                result.matched = base
+                return result
+        return first
     if first.status != "not_found":
-        if first.status == "ok":
-            first.matched = term
         return first
     for candidate in lemma_candidates(word_key(term))[:4]:
         result = provider.fetch(candidate)

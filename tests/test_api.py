@@ -216,6 +216,16 @@ def test_new_inflected_word_can_be_saved_under_its_base_form(client, book):
     assert client.get("/api/lookup", params={"word": "ameliorate"}).json()["existing"]["id"] == body["word"]["id"]
 
 
+def test_inflection_listed_by_the_dictionary_becomes_an_encounter_of_the_base(client, book):
+    # Issue #9: "obdurately" has its own dictionary entry but belongs under "obdurate".
+    base = save(client, book["id"], "obdurate", S1)
+    look = client.get("/api/lookup", params={"word": "Obdurately"}).json()
+    assert look["dictionary"]["matched"] == "obdurate"
+    assert look["similar"] == [{"id": base["word"]["id"], "headword": "obdurate"}]
+    body = save(client, book["id"], "obdurately", "He obdurately refused.", word_id=base["word"]["id"])
+    assert body["word"]["id"] == base["word"]["id"] and body["encounter"]["surface_form"] == "obdurately"
+
+
 def test_previously_chosen_meaning_can_be_reused(client, book):
     first = save(client, book["id"], "obdurate", S1, sense={"definition": "stubborn", "part_of_speech": "adjective"})
     sid = first["encounter"]["sense_id"]
