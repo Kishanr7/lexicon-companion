@@ -103,3 +103,16 @@ def test_save_stays_on_screen_after_picking_a_meaning_from_a_long_list(ui: Page,
     ui.locator("#dict-senses .sense").nth(1).click()
     box = ui.locator("#save").bounding_box()
     assert box is not None and box["y"] + box["height"] <= ui.viewport_size["height"]
+
+
+# UX (v0.1.6 review): the book page said "3 words · 6 saved sentences" and then listed
+# "Words from this book (6)", counting sentences as words.
+def test_book_page_counts_sentences_as_sentences(ui: Page, server):
+    add_first_book(ui)
+    for sentence in ["He was obdurate.", "Still obdurate."]:
+        ui.fill("#word", "obdurate")
+        ui.fill("#sentence", sentence)
+        ui.click("#save")
+        expect(ui.locator("#word")).to_have_value("")
+    ui.goto(ui.url.split("#")[0] + "#/books/1")
+    expect(ui.get_by_role("heading", name="Saved sentences (2)")).to_be_visible()

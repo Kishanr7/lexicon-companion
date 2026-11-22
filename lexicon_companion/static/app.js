@@ -1214,7 +1214,7 @@ async function viewBook(id) {
     h("div", { class: "actions" }, editBtn, findCover, coverBtn, removeCover, delBtn));
 
   return h("div", {}, h("a", { href: "#/", class: "back" }, "‹ Shelves"), header, saveBtn,
-    h("h2", {}, `Words from this book (${n})`), list, manage);
+    h("h2", {}, `Saved sentences (${n})`), list, manage);
 }
 
 // ---------------------------------------------------------------------------------
