@@ -294,3 +294,23 @@ base form is only a suggestion; the reader can untick it and keep the form they 
 
 The front end no longer carries its own version for About; it shows the version the
 server reports, and a test keeps the asset cache-busting strings in step with it.
+
+## 20. An optional AI page reader, built for minimum cost (v0.1.8)
+
+Real phone photos of books defeated Tesseract: pages curve into the spine, light falls
+unevenly, lines tilt. Image clean-up helps a little; a vision model reads such pages
+almost perfectly. Following rule 5 (free mode needs no AI), the AI reader is off until
+the admin saves an Anthropic API key, and the phone falls back to Tesseract whenever the
+reader is off, offline or fails, so scanning never depends on it.
+
+- **Server-side, one key.** The key lives on the server like the Google Books key
+  (`anthropic.key`, mode 600, never sent back). Every reader on the server can scan with
+  it; only the admin can set it. A browser-side key would leak to every reader.
+- **Cheapest model that reads print well:** Claude Haiku 5.5 with thinking off and low
+  effort, and the browser shrinks the photo to 1568 px JPEG first (the model's working
+  size, so nothing useful is lost). About $0.0005 a page. `LEXICON_PAGE_READER_MODEL`
+  lets an admin choose a stronger model.
+- **Official Anthropic Python SDK** (`anthropic`), not hand-rolled HTTP, for its retries,
+  timeouts and typed errors. Each error maps to a plain sentence for the reader.
+- **Privacy:** in AI mode the page photo goes to Anthropic; the About note, README and
+  this file say so. Nothing else leaves the server.

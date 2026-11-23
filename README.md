@@ -19,7 +19,7 @@ What makes it different:
   sentences, saying them aloud, and using them in conversation (see the
   [roadmap](#roadmap)).
 - **Yours.** Runs on your own computer or server. No account, no tracking, export
-  everything at any time. Free; AI features later will be optional and use your own key.
+  everything at any time. Free; AI features are optional and use your own key.
 
 <p>
   <img src="docs/media/shelves.png" width="240" alt="Your shelves: a Continue reading card with a Save a word button, then Reading now, Want to read and Finished shelves with book covers">
@@ -128,10 +128,18 @@ All optional, in `.env` or as environment variables (see `.env.example`):
 
 ## Free mode and AI mode
 
-Everything in v0.1 is **free mode**: no AI, no API keys, no paid services. Meanings come
-from the free, open [Free Dictionary API](https://dictionaryapi.dev) (Wiktionary data).
-Later steps that need AI (feedback on your sentences, conversation practice) will be
-optional and switch on only when you add your own API key.
+Out of the box everything is **free mode**: no AI, no API keys, no paid services. Meanings
+come from the free, open [Free Dictionary API](https://dictionaryapi.dev) (Wiktionary
+data), and page photos are read on your phone.
+
+**AI mode is optional** and switches on only when the admin pastes an Anthropic API key
+under More → Reading page photos (or sets `LEXICON_ANTHROPIC_KEY` on the server). Today it
+does one thing: "Scan the page" sends the photo to Claude, which reads curved, shadowed
+book pages far better than the on-device reader. To keep the cost down it uses Claude
+Haiku 5.5 with no extended thinking, on a photo shrunk to 1568 px: about **$0.0005 a page**
+(roughly 2,000 scans for a dollar). If the AI reader is off, offline or fails, the phone
+reads the page itself. `LEXICON_PAGE_READER_MODEL` picks another model if you want one.
+Later steps (feedback on your sentences, conversation practice) will use the same key.
 
 ## Privacy
 
@@ -141,6 +149,8 @@ optional and switch on only when you add your own API key.
   No sentence, book or identifier is sent. Set `LEXICON_DICTIONARY=off` to send nothing.
 - Photos of pages are read **on your device** (Tesseract, bundled with the app). The
   photo is never uploaded, not even to your own server; only the sentence you save is.
+  **In AI mode** (only if the admin added an Anthropic key) the photo goes through your
+  server to Anthropic to be read; nothing else about you or your words is sent.
 - Fonts are bundled too, so no font service sees your visits.
 - Book covers are looked up by **your server**, sending only the book's title and
   author: on Google Books if you've added a free API key under More → Book covers (best

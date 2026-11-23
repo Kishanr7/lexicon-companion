@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-11-23: Read page photos with AI (optional)
+
+### Added
+- **Optional AI page reader.** The on-device reader garbles many real phone photos of
+  books (curved pages, shadows, tilt). When the admin pastes an Anthropic API key under
+  More → Reading page photos, "Scan the page" sends the photo to Claude instead and gets
+  back clean, whole sentences. Built for minimum cost: Claude Haiku 5.5, no extended
+  thinking, a photo shrunk to 1568 px, about $0.0005 a page. Without a key, offline, or
+  if the AI reader fails, the phone reads the page itself as before.
+
+### Changed
+- The privacy note and README say that, in AI mode only, page photos go to Anthropic.
+
 ## [0.1.7] - 2026-11-23: The new icon, for real
 
 ### Fixed
@@ -145,7 +158,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.4...v0.1.5
