@@ -2,7 +2,7 @@
 // All text from the user or the dictionary goes into the page with textContent (via h()),
 // never innerHTML, so nothing pasted from a book can run as code.
 
-import { findSentences, readPhoto, splitSentences, tokens } from "./pagetext.js?v=0.1.7";
+import { findSentences, readPhoto, readPhotoWithAI, splitSentences, tokens } from "./pagetext.js?v=0.1.7";
 import { takePhoto } from "./camera.js?v=0.1.7";
 
 const VERSION = "0.1.7"; // fallback only: About shows the server's own version
@@ -398,7 +398,20 @@ async function viewCapture(bookId) {
     const bar = h("progress", { max: "1", value: "0" });
     photoPanel.replaceChildren(label, bar);
     try {
-      const text = await readPhoto(file, (f, l) => { bar.value = f; label.textContent = l; });
+      let text = null;
+      // The AI reader (when the admin turned it on) reads real book photos far better;
+      // if it is off, offline or fails, the phone reads the page itself as before.
+      const ai = navigator.onLine && await api("GET", "/api/session").then((s) => s.page_reader, () => false);
+      if (ai) {
+        label.textContent = "Reading the page with AI…";
+        bar.removeAttribute("value");
+        try { text = await readPhotoWithAI(file); }
+        catch (e) {
+          photoPanel.replaceChildren(h("p", { class: "muted small", id: "ai-fallback" }, `${e.message} Reading it on this device instead.`), label, bar);
+          bar.value = 0;
+        }
+      }
+      if (text === null) text = await readPhoto(file, (f, l) => { bar.value = f; label.textContent = l; });
       if (text.replace(/[^\p{L}]/gu, "").length < 3) throw new Error("No text found in that photo. Try again closer to the page, in good light.");
       pageText = text;
       saveDraft();
@@ -1268,6 +1281,34 @@ function coverSettings(session) {
   return box;
 }
 
+function readerSettings(session) {
+  if (session?.accounts && !session.user?.is_admin) return null;
+  const box = h("div", { id: "reader-settings" });
+  api("GET", "/api/reader-settings").then((rs) => {
+    const key = h("input", { type: "password", id: "anthropic-key", autocomplete: "off", spellcheck: "false",
+      placeholder: rs.anthropic_key_set ? "A key is saved (hidden)" : "Paste your Anthropic API key (sk-ant-…)" });
+    const save = h("button", { type: "submit", class: "primary" }, "Save key");
+    const clear = rs.anthropic_key_set ? h("button", { type: "button", id: "anthropic-key-remove" }, "Remove key") : null;
+    const form = h("form", { class: "card", novalidate: true },
+      h("p", { class: "muted small" }, rs.anthropic_key_set
+        ? `“Scan the page” sends the photo to Claude (${rs.model}) to read it, then falls back to reading it on the device if that fails.`
+        : "“Scan the page” reads photos on the device, which struggles with curved pages and shadows. With an Anthropic API key, Claude reads them instead: about $0.0005 a page."),
+      h("label", { for: "anthropic-key" }, "Anthropic API key (optional)"), key,
+      h("p", { class: "muted small" }, "From console.anthropic.com → API keys. Only your server uses it, for every reader. Page photos are then sent to Anthropic."),
+      h("div", { class: "actions" }, save, clear));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try { await api("PUT", "/api/reader-settings", { anthropic_key: key.value }); toast("Key saved. Scans now use AI."); route(); }
+      catch (ex) { toast(ex.message); }
+    });
+    clear?.addEventListener("click", async () => {
+      try { await api("PUT", "/api/reader-settings", { anthropic_key: "" }); route(); } catch (ex) { toast(ex.message); }
+    });
+    box.replaceChildren(h("h2", {}, "Reading page photos"), form);
+  }).catch(() => {});
+  return box;
+}
+
 function accountSection(session) {
   const me = session.user;
   const box = h("div", { id: "account" });
@@ -1399,6 +1440,7 @@ async function viewMore() {
     h("h1", {}, "More"),
     sync,
     coverSettings(session),
+    readerSettings(session),
     h("h2", {}, "Reading appearance"),
     appearanceSettings(),
     h("h2", {}, "Export your data"),
@@ -1410,7 +1452,7 @@ async function viewMore() {
     h("h2", {}, "About"),
     h("p", {}, `lexicon-companion ${health?.version || VERSION}`),
     health ? h("p", { class: "muted small" }, `${health.words} words · ${health.encounters} sentences · ${health.sources} books · dictionary: ${health.dictionary}`) : null,
-    h("p", { class: "muted small" }, "Your data stays on your own server. Only two things leave it: a word you look up, to the free dictionary (unless lookups are off), and a book's title and author, to Open Library or Google Books to find its cover. No tracking, no ads."));
+    h("p", { class: "muted small" }, "Your data stays on your own server. Only these leave it: a word you look up, to the free dictionary (unless lookups are off); a book's title and author, to Open Library or Google Books to find its cover; and, only if the admin added an Anthropic key, a page photo you scan, to Anthropic to read it. No tracking, no ads."));
 }
 
 // ---------------------------------------------------------------------------------

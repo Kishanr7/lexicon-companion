@@ -93,3 +93,37 @@ def test_photo_box_stays_small_once_the_sentence_is_found(ui: Page, server, page
     box = ui.locator("#photo-panel").bounding_box()
     viewport = ui.viewport_size
     assert box["height"] < 0.22 * max(viewport["height"], 700), box
+
+
+# The optional AI page reader (v0.1.8): Tesseract garbled real phone photos of books.
+def ai_reader(server, tmp_path, fake):
+    from lexicon_companion.pagereader import PageReader
+
+    reader = PageReader(tmp_path / "anthropic.key", client_factory=lambda key: fake)
+    reader.save_key("sk-ant-test-0000000000")  # made-up test value
+    server.app.state.page_reader = reader
+
+
+def test_ai_reader_reads_the_photo_when_the_admin_added_a_key(ui: Page, server, page_photo, tmp_path):
+    from tests.test_pagereader import FakeClient
+
+    fake = FakeClient(reply="He stood there, obdurate, while the rain came down.")
+    ai_reader(server, tmp_path, fake)
+    add_first_book(ui)
+    ui.fill("#word", "obdurate")
+    ui.set_input_files("#photo-input", str(page_photo))
+    expect(ui.locator("#sentence")).to_have_value("He stood there, obdurate, while the rain came down.")
+    (call,) = fake.calls
+    assert call["messages"][0]["content"][0]["source"]["media_type"] == "image/jpeg"
+
+
+def test_ai_reader_failure_falls_back_to_reading_on_the_device(ui: Page, server, page_photo, tmp_path):
+    import anthropic
+    from tests.test_pagereader import REQ, FakeClient
+
+    ai_reader(server, tmp_path, FakeClient(error=anthropic.APIConnectionError(request=REQ)))
+    add_first_book(ui)
+    ui.set_input_files("#photo-input", str(page_photo))
+    expect(ui.locator("#ai-fallback")).to_contain_text("Reading it on this device instead")
+    expect(ui.locator("#photo-panel")).to_contain_text(PAGE_TEXT[0].split()[0], timeout=60000)
+

@@ -1,5 +1,7 @@
-// Reading a photo of a book page: text recognition runs entirely in the browser
-// (Tesseract.js, bundled with the app). The photo never leaves the device.
+// Reading a photo of a book page. Free mode: text recognition runs entirely in the
+// browser (Tesseract.js, bundled with the app) and the photo never leaves the device.
+// When the admin has saved an Anthropic API key, readPhotoWithAI() sends a shrunken
+// copy to the server, which asks Claude for the page's text (see pagereader.py).
 // The pure text functions below are exported so they can be tested on their own.
 
 const VENDOR = "/static/vendor/tesseract/";
@@ -119,5 +121,18 @@ export async function readPhoto(file, onProgress = () => {}) {
   });
   const image = await toCanvas(file).catch(() => { throw new Error("That file couldn't be opened as a picture."); });
   const { data } = await worker.recognize(image);
+  return cleanOcr(data.text);
+}
+
+// Read the page with the server's optional AI reader. The photo is shrunk to the
+// model's working size first (1568 px on the long side, JPEG), which keeps the upload
+// small and the cost per page minimal. Throws an Error whose message suits the reader.
+export async function readPhotoWithAI(file) {
+  const canvas = await toCanvas(file, 1568).catch(() => { throw new Error("That file couldn't be opened as a picture."); });
+  const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+  if (!blob) throw new Error("That file couldn't be opened as a picture.");
+  const res = await fetch("/api/read-page", { method: "POST", body: blob, headers: { "content-type": "image/jpeg" }, credentials: "same-origin" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "The AI page reader failed.");
   return cleanOcr(data.text);
 }

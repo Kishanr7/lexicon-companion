@@ -145,3 +145,20 @@ def test_read_page_failure_is_reported_not_raised(api):
     api.fake.error = status_error(anthropic.RateLimitError, 429)
     r = api.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"})
     assert r.status_code == 502 and "busy" in r.json()["error"]
+
+
+def test_only_the_admin_sets_the_key_but_every_reader_can_scan(tmp_path):
+    from lexicon_companion.accounts import Accounts
+
+    fake = FakeClient(reply="A page.")
+    reader = PageReader(tmp_path / "anthropic.key", client_factory=lambda key: fake)
+    app = create_app(None, "off", accounts=Accounts(tmp_path / "accounts.sqlite"), page_reader=reader)
+    a, b = TestClient(app), TestClient(app)
+    a.post("/api/setup", json={"username": "kish", "password": "a long enough password"})
+    code = a.post("/api/invites", json={"kind": "join"}).json()["code"]
+    b.post("/api/join", json={"code": code, "username": "friend", "password": "a long enough password"})
+    assert b.put("/api/reader-settings", json={"anthropic_key": KEY}).status_code == 404
+    assert b.get("/api/reader-settings").status_code == 404
+    assert a.put("/api/reader-settings", json={"anthropic_key": KEY}).status_code == 200
+    assert b.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).json()["text"] == "A page."
+    assert TestClient(app).post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).status_code == 401
