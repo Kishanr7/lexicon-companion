@@ -171,8 +171,9 @@ def test_repeated_wrong_passwords_are_locked_out(make):
     assert r.status_code == 409 and "15 minutes" in r.json()["error"]
 
 
-def test_single_user_mode_needs_no_sign_in(client):
-    assert client.get("/api/session").json() == {"accounts": False, "user": None, "setup_needed": False}
+def test_single_user_mode_needs_no_sign_in(client, monkeypatch):
+    monkeypatch.delenv("LEXICON_ANTHROPIC_KEY", raising=False)
+    assert client.get("/api/session").json() == {"accounts": False, "user": None, "setup_needed": False, "page_reader": False}
     assert client.get("/api/words").status_code == 200
 
 

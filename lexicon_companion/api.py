@@ -22,6 +22,7 @@ import sqlite3
 
 from .accounts import COOKIE, SESSION_DAYS, Accounts
 from .dictionary import Lookup, Provider, lookup_with_inflections, make_provider
+from .pagereader import PageReader, PageReaderError
 from .store import Conflict, Invalid, NotFound, Store
 from .text import clean_word, sentence_contains, word_key
 
@@ -102,6 +103,10 @@ class CoverSettingsIn(BaseModel):
     google_books_key: str | None = None
 
 
+class ReaderSettingsIn(BaseModel):
+    anthropic_key: str | None = None
+
+
 class InviteIn(BaseModel):
     kind: str = "join"
     user_id: int | None = None
@@ -112,14 +117,18 @@ OPEN_PATHS = ("/api/ping", "/api/session", "/api/login", "/api/logout", "/api/se
 
 
 def create_app(store: Store | None = None, dictionary: Provider | str = "free",
-               accounts: Accounts | None = None, covers: Covers | None = None) -> FastAPI:
+               accounts: Accounts | None = None, covers: Covers | None = None,
+               page_reader: PageReader | None = None) -> FastAPI:
     """One user (``store``, no sign-in: local use and tests) or many (``accounts``)."""
     provider = make_provider(dictionary) if isinstance(dictionary, str) else dictionary
     app = FastAPI(title="lexicon-companion", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.dictionary = provider
     app.state.accounts = accounts
     template = covers or Covers(Path(store.path).parent / "covers" if store else Path("."), "off")
-    key_file = (accounts.path.parent if accounts else Path(store.path).parent) / "google-books.key"
+    key_dir = accounts.path.parent if accounts else Path(store.path).parent
+    key_file = key_dir / "google-books.key"
+    reader = page_reader or PageReader(key_dir / "anthropic.key")
+    app.state.page_reader = reader
 
     def google_key():
         """Set by the admin under More, or LEXICON_GOOGLE_BOOKS_KEY on the server."""
@@ -212,9 +221,10 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     @app.get("/api/session")
     def session(request: Request):
         if accounts is None:
-            return {"accounts": False, "user": None, "setup_needed": False}
+            return {"accounts": False, "user": None, "setup_needed": False, "page_reader": app.state.page_reader.enabled}
         return {"accounts": True, "user": accounts.user_for(request.cookies.get(COOKIE)),
-                "setup_needed": accounts.count() == 0, "setup_code_required": bool(accounts.setup_code)}
+                "setup_needed": accounts.count() == 0, "setup_code_required": bool(accounts.setup_code),
+                "page_reader": app.state.page_reader.enabled}
 
     if accounts is not None:
         @app.post("/api/setup")
@@ -343,6 +353,35 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
         else:
             key_file.unlink(missing_ok=True)
         return {"enabled": template.enabled, "google_books_key_set": bool(google_key())}
+
+    # -- optional AI page reader (photo of a page -> text) ----------------------------------
+
+    @app.get("/api/reader-settings")
+    def reader_settings(request: Request):
+        if accounts is not None and not request.state.user["is_admin"]:
+            raise NotFound("Only the admin can do that.")
+        return {"anthropic_key_set": app.state.page_reader.enabled, "model": app.state.page_reader.model}
+
+    @app.put("/api/reader-settings")
+    def set_reader_settings(body: ReaderSettingsIn, request: Request):
+        if accounts is not None and not request.state.user["is_admin"]:
+            raise NotFound("Only the admin can do that.")
+        try:
+            app.state.page_reader.save_key(body.anthropic_key or "")
+        except ValueError as exc:
+            raise Invalid(str(exc), "anthropic_key")
+        return {"anthropic_key_set": app.state.page_reader.enabled, "model": app.state.page_reader.model}
+
+    @app.post("/api/read-page")
+    async def read_page(request: Request):
+        if not app.state.page_reader.enabled:
+            return JSONResponse({"error": "The AI page reader is off.", "reader": "off"}, status_code=409)
+        media_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        try:
+            text = app.state.page_reader.read(await request.body(), media_type)
+        except PageReaderError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=502)
+        return {"text": text, "model": app.state.page_reader.model}
 
     @app.get("/api/sources/{source_id}/cover")
     def get_cover(source_id: int):
