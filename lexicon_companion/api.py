@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from . import __version__
@@ -392,7 +393,9 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
             return JSONResponse({"error": "The AI page reader is off.", "reader": "off"}, status_code=409)
         media_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
         try:
-            text = app.state.page_reader.read(await request.body(), media_type)
+            # The Claude call takes seconds: run it in a worker thread so the server
+            # keeps answering everyone else meanwhile.
+            text = await run_in_threadpool(app.state.page_reader.read, await request.body(), media_type)
         except PageReaderError as exc:
             return JSONResponse({"error": str(exc)}, status_code=502)
         return {"text": text, "model": app.state.page_reader.model}

@@ -162,3 +162,26 @@ def test_only_the_admin_sets_the_key_but_every_reader_can_scan(tmp_path):
     assert a.put("/api/reader-settings", json={"anthropic_key": KEY}).status_code == 200
     assert b.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).json()["text"] == "A page."
     assert TestClient(app).post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).status_code == 401
+
+
+def test_reading_a_page_does_not_block_the_server(tmp_path, monkeypatch):
+    # Regression: the Claude call ran on the event loop, so every other request waited
+    # for it (seconds per page, up to 90 s with a retry).
+    import asyncio
+
+    on_loop = []
+
+    class Probe(FakeClient):
+        def create(self, **kw):
+            try:
+                asyncio.get_running_loop()
+                on_loop.append(True)
+            except RuntimeError:
+                on_loop.append(False)
+            return super().create(**kw)
+
+    from lexicon_companion.store import Store
+    reader = make_reader(tmp_path, Probe())
+    c = TestClient(create_app(Store(tmp_path / "s.sqlite"), f"fixture:{FIXTURE_DICT}", page_reader=reader))
+    r = c.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"})
+    assert r.status_code == 200 and on_loop == [False]
