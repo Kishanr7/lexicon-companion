@@ -22,11 +22,13 @@ export function cleanOcr(text) {
 
 // Running text -> sentences. Splits after . ! ? … (and any closing quote or bracket)
 // when the next sentence starts with a capital, digit or opening quote, and at
-// paragraph breaks.
+// paragraph breaks. Hindi and Urdu have no capitals: split after the danda । ॥, the
+// Urdu full stop ۔ and question mark ؟, and after ? ! before a Devanagari letter.
+const SENTENCE_END = /(?<=[.!?…]["”’)\]]*)\s+(?=["“‘(\[]?[\p{Lu}\d])|(?<=[।॥۔؟]["”’)\]]*)\s*(?=\S)|(?<=[?!]["”’)\]]*)\s+(?=["“‘(\[]?\p{Script=Devanagari})/u;
 export function splitSentences(text) {
   const out = [];
   for (const para of cleanOcr(text).split("\n")) {
-    for (const s of para.split(/(?<=[.!?…]["”’)\]]*)\s+(?=["“‘(\[]?[\p{Lu}\d])/u)) {
+    for (const s of para.split(SENTENCE_END)) {
       const t = s.trim();
       if (t.length > 1) out.push(t);
     }
@@ -34,21 +36,23 @@ export function splitSentences(text) {
   return out;
 }
 
+// Drops Latin accents only: Devanagari vowel signs are marks too, but they belong to the word.
 function fold(s) {
-  return s.normalize("NFD").replace(/\p{M}/gu, "").replace(/[‘’ʼ]/g, "'").toLowerCase();
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/[‘’ʼ]/g, "'").toLowerCase();
 }
+const EDGE = /^[^\p{L}\p{M}\d]+|[^\p{L}\p{M}\d]+$/gu;
 
 // Does a sentence contain the word (or an inflected form: ameliorate -> ameliorated)?
 export function containsWord(sentence, word) {
-  const w = fold(word).trim().replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "");
+  const w = fold(word).trim().replace(EDGE, "");
   if (!w) return false;
   const text = fold(sentence);
   if (/\s/.test(w)) return text.replace(/\s+/g, " ").includes(w.replace(/\s+/g, " "));
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const stem = w.length >= 5 ? w.slice(0, Math.max(4, w.length - 3)) : w;
   const re = w.length >= 5
-    ? new RegExp(`(^|[^\\p{L}])${esc(stem)}\\p{L}*`, "u")
-    : new RegExp(`(^|[^\\p{L}])${esc(w)}($|[^\\p{L}])`, "u");
+    ? new RegExp(`(^|[^\\p{L}\\p{M}])${esc(stem)}[\\p{L}\\p{M}]*`, "u")
+    : new RegExp(`(^|[^\\p{L}\\p{M}])${esc(w)}($|[^\\p{L}\\p{M}])`, "u");
   return re.test(text);
 }
 
@@ -60,7 +64,7 @@ export function findSentences(text, word) {
 // punctuation-only pieces.
 export function tokens(sentence) {
   return sentence.split(/(\s+)/).filter((t) => t !== "").map((t) => {
-    const core = t.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, "");
+    const core = t.replace(EDGE, "");
     return { text: t, word: core && /\p{L}/u.test(core) ? core : null };
   });
 }
@@ -68,6 +72,7 @@ export function tokens(sentence) {
 // -- recognition ------------------------------------------------------------------------
 
 let workerPromise = null;
+let workerLang = null;
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -80,11 +85,17 @@ function loadScript(src) {
   });
 }
 
-function getWorker(onProgress) {
+function getWorker(onProgress, lang = "eng") {
+  if (workerPromise && workerLang !== lang) {
+    const old = workerPromise;
+    workerPromise = null;
+    old.then((w) => w.terminate(), () => {});
+  }
   if (!workerPromise) {
+    workerLang = lang;
     workerPromise = (async () => {
       await loadScript(VENDOR + "tesseract.min.js");
-      return window.Tesseract.createWorker("eng", 1, {
+      return window.Tesseract.createWorker(lang, 1, {
         workerPath: VENDOR + "worker.min.js",
         corePath: VENDOR + "tesseract-core-simd-lstm.wasm.js",
         langPath: VENDOR.replace(/\/$/, ""),
@@ -111,14 +122,15 @@ async function toCanvas(file, maxSide = 2000) {
   return canvas;
 }
 
-// Read the text in an image file. onProgress(fraction 0..1, label).
-export async function readPhoto(file, onProgress = () => {}) {
+// Read the text in an image file. onProgress(fraction 0..1, label). lang: "eng" or
+// "hin" (Hindi), from the book's language; both models ship with the app.
+export async function readPhoto(file, onProgress = () => {}, lang = "eng") {
   if (typeof WebAssembly !== "object") throw new Error("This browser can't read photos. Type or paste the sentence instead.");
   onProgress(0, "Getting the text reader ready…");
   const worker = await getWorker((m) => {
     if (m.status === "recognizing text") onProgress(m.progress, "Reading the page…");
     else if (m.status) onProgress(0, "Getting the text reader ready…");
-  });
+  }, lang);
   const image = await toCanvas(file).catch(() => { throw new Error("That file couldn't be opened as a picture."); });
   const { data } = await worker.recognize(image);
   return cleanOcr(data.text);
