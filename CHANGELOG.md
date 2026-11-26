@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-11-26: Hindi books
+
+### Added
+- **A language for each book**, English or Hindi, chosen when you add it and editable
+  later. Existing books and words become English. A word belongs to its language, so the
+  same letters in two languages stay two words. Meanings are always in English.
+- **Hindi words match however they arrive.** Typed, pasted from an e-book or read from a
+  photo, a Devanagari word is one word: nukta letters written either way (क़ / क़),
+  zero-width joiners and dandas (। ॥) don't matter, vowel signs are kept. Other forms are
+  offered, never merged without your OK (*किताबें* → *किताब*, *लड़के* → *लड़का*).
+- **Hindi meanings in free mode** from Wiktionary's Hindi sections, cached like English
+  ones. Not there, slow or offline? Write your own meaning, as before.
+- **Hindi meanings in AI mode:** with the admin's Anthropic key, "Ask AI what it means in
+  this sentence" gives one English meaning that fits (Claude Haiku 5.5, thinking off, low
+  effort, a one-line answer). Saved with "From AI" beside it.
+- **Hindi page photos** are read with Tesseract's Hindi model, bundled with the app (the
+  AI reader already read Devanagari). Sentences split at । ॥ ? and the Urdu ۔ ؟.
+- **Noto Sans Devanagari** bundled, so Hindi looks the same on every phone; it downloads
+  only when a page shows Devanagari.
+- The CSV export has a `language` column.
+
+### Fixed
+- Devanagari vowel signs were cut off the end of a word (*किताबें* became *किताब*) when
+  tapping a word in a photo or tidying a typed one, and highlighting stopped mid-word.
+
+### Changed
+- CLAUDE.md and decision 21: the companion covers words met in Hindi and Urdu books.
+
 ## [0.1.8] - 2026-11-23: Read page photos with AI (optional)
 
 ### Added
@@ -158,7 +186,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.5...v0.1.6

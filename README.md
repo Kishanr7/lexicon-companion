@@ -36,6 +36,10 @@ What makes it different:
 - **Or scan the page** with the camera, right inside the app, and tap the word you
   looked up: the sentence is filled in for you. The text is read on your phone itself;
   the photo never leaves it.
+- **Hindi books too.** Give a book its language (English or Hindi) and save Hindi words
+  the same way, with English meanings. Devanagari typed, pasted from an e-book or read
+  from a photo matches as one word (nukta letters, hidden joiners, dandas), and other
+  forms are suggested (*किताबें* → *किताब*, *लड़के* → *लड़का*). Urdu comes next.
 - Choose how it reads: Paper, Sepia or Night page, three fonts, three sizes.
 - See dictionary meanings with part of speech and pronunciation, and tap the one that
   fits your sentence. Not in the dictionary, or no connection? Write your own meaning,
@@ -123,6 +127,7 @@ All optional, in `.env` or as environment variables (see `.env.example`):
 | `LEXICON_PORT` | `8000` | Port |
 | `LEXICON_DATA_DIR` | `data` | Where the database is kept |
 | `LEXICON_DICTIONARY` | `free` | `free` = Free Dictionary API, `off` = no lookups |
+| `LEXICON_HINDI_DICTIONARY` | `wiktionary` | Meanings for Hindi books; `off` = no lookups |
 | `LEXICON_COVERS` | `openlibrary` | `off` = no cover lookups (covers are drawn from the title) |
 | `LEXICON_PASSWORD` | *(none)* | Setup code for the admin account (set it on any public host) |
 
@@ -130,7 +135,9 @@ All optional, in `.env` or as environment variables (see `.env.example`):
 
 Out of the box everything is **free mode**: no AI, no API keys, no paid services. Meanings
 come from the free, open [Free Dictionary API](https://dictionaryapi.dev) (Wiktionary
-data), and page photos are read on your phone.
+data), meanings of Hindi words from [Wiktionary](https://en.wiktionary.org)'s Hindi
+sections (in English), and page photos are read on your phone (English and Hindi models
+are bundled).
 
 **AI mode is optional** and switches on only when the admin pastes an Anthropic API key
 under More → Reading page photos (or sets `LEXICON_ANTHROPIC_KEY` on the server). Today it
@@ -139,18 +146,22 @@ book pages far better than the on-device reader. To keep the cost down it uses C
 Haiku 5.5 with no extended thinking, on a photo shrunk to 1568 px: about **$0.0005 a page**
 (roughly 2,000 scans for a dollar). If the AI reader is off, offline or fails, the phone
 reads the page itself. `LEXICON_PAGE_READER_MODEL` picks another model if you want one.
+For Hindi books it can also give **the English meaning that fits your sentence** ("Ask AI
+what it means in this sentence"), with the same cheapest settings and a one-line answer.
 Later steps (feedback on your sentences, conversation practice) will use the same key.
 
 ## Privacy
 
 - All your words, sentences and books stay in one SQLite file on your machine.
 - The only thing that ever leaves it is **the word you look up**, sent to the free
-  dictionary, and the pronunciation audio your browser fetches when you tap Listen.
+  dictionary (Wiktionary for Hindi words), and the pronunciation audio your browser
+  fetches when you tap Listen.
   No sentence, book or identifier is sent. Set `LEXICON_DICTIONARY=off` to send nothing.
 - Photos of pages are read **on your device** (Tesseract, bundled with the app). The
   photo is never uploaded, not even to your own server; only the sentence you save is.
   **In AI mode** (only if the admin added an Anthropic key) the photo goes through your
-  server to Anthropic to be read; nothing else about you or your words is sent.
+  server to Anthropic to be read, and so do a Hindi word and its sentence when you ask
+  AI for the meaning; nothing else about you or your words is sent.
 - Fonts are bundled too, so no font service sees your visits.
 - Book covers are looked up by **your server**, sending only the book's title and
   author: on Google Books if you've added a free API key under More → Book covers (best
