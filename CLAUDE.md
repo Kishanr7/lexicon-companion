@@ -15,6 +15,10 @@ person meets in their own life: first in the physical books they read, later in 
 conversations, meetings and emails. It helps them recognise, recall, write and finally
 **speak** those words.
 
+It also covers the words a person meets in **Hindi and Urdu books**: those words are
+saved the same way (sentence, book, page) with their meanings in English. The product
+rules below apply to every language.
+
 It is not a generic English course. Every feature works on the user's own words and the
 real sentences where they met them. That is the product's backbone; never build a
 feature that doesn't use it.

@@ -314,3 +314,24 @@ reader is off, offline or fails, so scanning never depends on it.
   timeouts and typed errors. Each error maps to a plain sentence for the reader.
 - **Privacy:** in AI mode the page photo goes to Anthropic; the About note, README and
   this file say so. Nothing else leaves the server.
+
+## 21. Hindi and Urdu books, with English meanings (v0.1.9, scope change)
+
+**Decision.** The product widens from "English words" to the words a reader meets in
+their books in English, Hindi (v0.1.9) and Urdu (v0.1.10). Meanings stay in English.
+CLAUDE.md §1 says so. Agreed with kish on 2026-11-24.
+
+- **Why.** kish reads Hindi and Urdu books too and meets the same problem there: a word
+  looked up, written in the margin, forgotten. The backbone (the word in the sentence
+  where it was met) works in any language.
+- **The rules don't change.** Every word keeps its sentence, book and page; one word,
+  many encounters; free mode works without AI; nothing leaves the server except what
+  free mode already sends (the word to a dictionary).
+- **A language belongs to the book**, and a word belongs to the language of the book
+  where it was first saved. Words are matched only within a language, so the same
+  letters in two languages stay two words. Existing books and words become English.
+- **Hindi first** because the free on-device reader reads Devanagari; Urdu's Nastaliq
+  needs the AI reader and right-to-left layout, so it follows in v0.1.10.
+- **Given up:** linking the same spoken word across Hindi and Urdu scripts, and
+  romanised spellings. Both are possible later on the same data.
+
