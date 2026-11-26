@@ -6,6 +6,11 @@
 @font-face { font-family: "Literata"; src: url("fonts/literata-latin-600-normal.woff2") format("woff2"); font-weight: 600 700; font-style: normal; font-display: swap; }
 @font-face { font-family: "Atkinson Hyperlegible"; src: url("fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Atkinson Hyperlegible"; src: url("fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2"); font-weight: 600 700; font-display: swap; }
+/* Hindi: the same Devanagari on every phone. unicode-range: only downloaded when a page shows Devanagari. */
+@font-face { font-family: "Noto Sans Devanagari"; src: url("fonts/noto-sans-devanagari-devanagari-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap;
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+@font-face { font-family: "Noto Sans Devanagari"; src: url("fonts/noto-sans-devanagari-devanagari-600-normal.woff2") format("woff2"); font-weight: 600 700; font-display: swap;
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
 
 /* Reading themes, as in e-readers (Kindle and Apple Books offer white, sepia and dark
    pages): Paper, Sepia and Night, plus Auto (Paper by day, Night when the phone is in
@@ -84,14 +89,14 @@
   }
 }
 :root {
-  --read: "Literata", Charter, "Sitka Text", Georgia, serif;
-  --ui: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --read: "Literata", "Noto Sans Devanagari", Charter, "Sitka Text", Georgia, serif;
+  --ui: "Atkinson Hyperlegible", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --radius: 12px;
   --tap: 48px;
   font-size: 17px;
 }
-:root[data-font="atkinson"] { --read: "Atkinson Hyperlegible", system-ui, sans-serif; }
-:root[data-font="system"] { --read: Charter, "Iowan Old Style", "Sitka Text", Georgia, "Noto Serif", serif; }
+:root[data-font="atkinson"] { --read: "Atkinson Hyperlegible", "Noto Sans Devanagari", system-ui, sans-serif; }
+:root[data-font="system"] { --read: Charter, "Iowan Old Style", "Sitka Text", Georgia, "Noto Serif", "Noto Sans Devanagari", serif; }
 :root[data-size="s"] { font-size: 15px; }
 :root[data-size="l"] { font-size: 19.5px; }
 * { box-sizing: border-box; }
