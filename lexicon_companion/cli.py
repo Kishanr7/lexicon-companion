@@ -58,6 +58,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="folder for the database (default: ./data)")
     p.add_argument("--dictionary", default=os.environ.get("LEXICON_DICTIONARY", "free"),
                    help="'free' (Free Dictionary API), 'off', or 'fixture:PATH'")
+    p.add_argument("--hindi-dictionary", default=os.environ.get("LEXICON_HINDI_DICTIONARY", "wiktionary"),
+                   help="meanings for Hindi books: 'wiktionary', 'off', or 'fixture:PATH'")
     p.add_argument("--version", action="version", version=f"lexicon-companion {__version__}")
     args = p.parse_args(argv)
 
@@ -70,7 +72,8 @@ def main(argv: list[str] | None = None) -> None:
     password = os.environ.get("LEXICON_PASSWORD") or None
     covers = Covers(Path(args.data_dir) / "covers", os.environ.get("LEXICON_COVERS", "openlibrary"))
     accounts = Accounts(Path(args.data_dir) / "accounts.sqlite", setup_code=password)
-    app = create_app(None, args.dictionary, accounts=accounts, covers=covers)
+    app = create_app(None, args.dictionary, accounts=accounts, covers=covers,
+                     hindi_dictionary="off" if args.dictionary == "off" else args.hindi_dictionary)
     # flush: the addresses must show at once even when output goes to a log file
     print(f"lexicon-companion {__version__}", flush=True)
     print(f"  data:       {Path(args.data_dir).resolve()}")

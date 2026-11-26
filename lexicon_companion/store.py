@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
-from .text import clean_text, clean_word, fold_accents, fold_key, lemma_candidates, related, sentence_contains, word_key
+from .text import LANGUAGES, clean_text, clean_word, fold_accents, fold_key, lemma_candidates, related, sentence_contains, word_key
 
 MIGRATIONS: list[str] = [
     # 1: v0.1 Recognise
@@ -82,6 +82,29 @@ MIGRATIONS: list[str] = [
     ALTER TABLE sources ADD COLUMN cover TEXT NOT NULL DEFAULT '';  -- '', 'openlibrary', 'upload'
     UPDATE sources SET started_at = created_at;
     """,
+    # 3: v0.1.9 languages. Every book and word has one; existing ones are English. A word
+    # is unique within its language, so "words" is rebuilt with UNIQUE(language, key)
+    # (SQLite can't change a constraint in place; foreign keys are off while it runs).
+    """
+    ALTER TABLE sources ADD COLUMN language TEXT NOT NULL DEFAULT 'en';
+    CREATE TABLE words_new (
+        id          INTEGER PRIMARY KEY,
+        language    TEXT NOT NULL DEFAULT 'en',     -- 'en', 'hi': the book's where first met
+        key         TEXT NOT NULL,                  -- casefolded, cleaned: decides "same word"
+        fold_key    TEXT NOT NULL,                  -- looser key, for suggestions only
+        headword    TEXT NOT NULL,                  -- how the word is shown
+        phonetic    TEXT NOT NULL DEFAULT '',
+        audio_url   TEXT NOT NULL DEFAULT '',
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        UNIQUE (language, key)
+    );
+    INSERT INTO words_new(id, language, key, fold_key, headword, phonetic, audio_url, created_at, updated_at)
+        SELECT id, 'en', key, fold_key, headword, phonetic, audio_url, created_at, updated_at FROM words;
+    DROP TABLE words;
+    ALTER TABLE words_new RENAME TO words;
+    CREATE INDEX words_fold_key ON words(language, fold_key);
+    """,
 ]
 
 SHELVES = ("want", "reading", "finished")  # want to read, reading now, finished
@@ -136,8 +159,15 @@ class Store:
 
     def _migrate(self, db: sqlite3.Connection) -> None:
         version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version >= len(MIGRATIONS):
+            return
+        # Rebuilding a table must not cascade-delete the rows that point at it.
+        db.execute("PRAGMA foreign_keys=OFF")
         for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
             db.executescript(f"BEGIN; {sql} PRAGMA user_version={i}; COMMIT;")
+        if db.execute("PRAGMA foreign_key_check").fetchall():
+            raise RuntimeError("The database upgrade left broken links; restore the backup.")
+        db.execute("PRAGMA foreign_keys=ON")
 
     @staticmethod
     def _text(value, name: str, limit: int, required: bool = False, word: bool = False) -> str:
@@ -162,6 +192,12 @@ class Store:
             raise Invalid("Choose a shelf: want to read, reading or finished.", "shelf")
         return value
 
+    @staticmethod
+    def _language(value) -> str:
+        if value not in LANGUAGES:
+            raise Invalid("Choose the book's language: English or Hindi.", "language")
+        return value
+
     def list_sources(self, shelf: str | None = None) -> list[dict]:
         where, params = "", ()
         if shelf is not None:
@@ -177,12 +213,13 @@ class Store:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def create_source(self, title, author="", kind="book", shelf="reading") -> dict:
+    def create_source(self, title, author="", kind="book", shelf="reading", language="en") -> dict:
         title = self._text(title, "title", MAX_FIELD, required=True)
         author = self._text(author, "author", MAX_FIELD)
         if kind != "book":
             raise Invalid("Only books are supported in this version.", "kind")
         shelf = self._shelf(shelf)
+        language = self._language(language or "en")
         ts = now()
         with self.connect() as db:
             existing = db.execute(
@@ -191,9 +228,9 @@ class Store:
             if existing:
                 raise Conflict("You already have this book.", source_id=existing["id"])
             cur = db.execute(
-                "INSERT INTO sources(kind,title,author,shelf,started_at,finished_at,created_at,updated_at)"
-                " VALUES (?,?,?,?,?,?,?,?)",
-                (kind, title, author, shelf, ts if shelf != "want" else None, ts if shelf == "finished" else None, ts, ts),
+                "INSERT INTO sources(kind,title,author,language,shelf,started_at,finished_at,created_at,updated_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
+                (kind, title, author, language, shelf, ts if shelf != "want" else None, ts if shelf == "finished" else None, ts, ts),
             )
             return dict(self._source_row(db, cur.lastrowid))
 
@@ -215,7 +252,7 @@ class Store:
         src["word_count"] = len({r["word_id"] for r in rows})
         return src
 
-    def update_source(self, source_id: int, title=None, author=None, shelf=None) -> dict:
+    def update_source(self, source_id: int, title=None, author=None, shelf=None, language=None) -> dict:
         with self.connect() as db:
             row = self._source_row(db, source_id)
             title = self._text(title, "title", MAX_FIELD, required=True) if title is not None else row["title"]
@@ -235,7 +272,25 @@ class Store:
                 "UPDATE sources SET title=?, author=?, shelf=?, started_at=?, finished_at=?, updated_at=? WHERE id=?",
                 (title, author, shelf, started, finished, ts, source_id),
             )
+            if language is not None and self._language(language) != row["language"]:
+                self._change_language(db, source_id, row["language"], language)
             return dict(self._source_row(db, source_id))
+
+    @staticmethod
+    def _change_language(db, source_id: int, old: str, new: str) -> None:
+        """Set a book's language. Words met only in this book move with it (the reader
+        set the language late); a word also met elsewhere, or already saved in the new
+        language, stays where it is."""
+        db.execute("UPDATE sources SET language=? WHERE id=?", (new, source_id))
+        rows = db.execute(
+            """SELECT w.id, w.key, w.headword FROM words w WHERE w.language=?
+               AND EXISTS (SELECT 1 FROM encounters e WHERE e.word_id=w.id AND e.source_id=?)
+               AND NOT EXISTS (SELECT 1 FROM encounters e WHERE e.word_id=w.id AND e.source_id<>?)""",
+            (old, source_id, source_id),
+        ).fetchall()
+        for w in rows:
+            if not db.execute("SELECT 1 FROM words WHERE language=? AND key=?", (new, w["key"])).fetchone():
+                db.execute("UPDATE words SET language=?, fold_key=? WHERE id=?", (new, fold_key(w["headword"], new), w["id"]))
 
     def delete_source(self, source_id: int) -> dict:
         """Delete a book, its encounters, and any word that was only ever met in it."""
@@ -331,35 +386,35 @@ class Store:
             raise NotFound("That word no longer exists.")
         return row
 
-    def find_word(self, term: str) -> dict | None:
+    def find_word(self, term: str, language: str = "en") -> dict | None:
         key = word_key(term)
         if not key:
             return None
         with self.connect() as db:
-            row = db.execute("SELECT id FROM words WHERE key=?", (key,)).fetchone()
+            row = db.execute("SELECT id FROM words WHERE language=? AND key=?", (language, key)).fetchone()
         return self.get_word(row["id"]) if row else None
 
-    def similar_words(self, term: str, limit: int = 3) -> list[dict]:
-        """Saved words that look like another form of ``term`` (not the same key)."""
+    def similar_words(self, term: str, limit: int = 3, language: str = "en") -> list[dict]:
+        """Saved words in the same language that look like another form of ``term``."""
         key = word_key(term)
         if not key:
             return []
-        fk = fold_key(term)
-        candidates = lemma_candidates(key) or [""]
+        fk = fold_key(term, language)
+        candidates = lemma_candidates(key, language) or [""]
         prefix = key[: max(3, len(key) - 4)].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         with self.connect() as db:
             rows = db.execute(
                 f"""SELECT id, key, headword FROM words
-                    WHERE key<>? AND (fold_key=? OR key IN ({",".join("?" * len(candidates))})
+                    WHERE language=? AND key<>? AND (fold_key=? OR key IN ({",".join("?" * len(candidates))})
                           OR key LIKE ? ESCAPE '\\')
                     LIMIT 100""",
-                (key, fk, *candidates, prefix),
+                (language, key, fk, *candidates, prefix),
             ).fetchall()
         out = []
         for r in rows:
             if r["key"] == key:
                 continue
-            if fold_key(r["key"]) == fk or related(r["key"], key):
+            if fold_key(r["key"], language) == fk or related(r["key"], key, language):
                 out.append({"id": r["id"], "headword": r["headword"]})
         return out[:limit]
 
@@ -385,7 +440,7 @@ class Store:
         if order is None:
             raise Invalid("Unknown sort order.", "sort")
         sql = f"""
-            SELECT w.id, w.headword, w.phonetic, COUNT(e.id) AS encounter_count,
+            SELECT w.id, w.headword, w.phonetic, w.language, COUNT(e.id) AS encounter_count,
                    COUNT(DISTINCT e.source_id) AS source_count, MAX(e.created_at) AS last_met_at,
                    (SELECT s.definition FROM encounters e2 JOIN senses s ON s.id=e2.sense_id
                     WHERE e2.word_id=w.id ORDER BY e2.created_at DESC LIMIT 1) AS meaning
@@ -411,7 +466,7 @@ class Store:
                 ).fetchall()
             ]
         for e in word["encounters"]:
-            e["contains_word"] = sentence_contains(e["surface_form"] or word["headword"], e["sentence"])
+            e["contains_word"] = sentence_contains(e["surface_form"] or word["headword"], e["sentence"], word["language"])
         return word
 
     def update_word(self, word_id: int, headword=None, phonetic=None) -> dict:
@@ -421,14 +476,16 @@ class Store:
             if headword is not None:
                 hw = self._text(headword, "word", MAX_WORD, required=True, word=True)
                 key = word_key(hw)
-                other = db.execute("SELECT id, headword FROM words WHERE key=? AND id<>?", (key, word_id)).fetchone()
+                other = db.execute(
+                    "SELECT id, headword FROM words WHERE language=? AND key=? AND id<>?", (row["language"], key, word_id)
+                ).fetchone()
                 if other:
                     raise Conflict(
                         f"You already saved “{other['headword']}”. Merge the two instead.",
                         word_id=other["id"],
                         headword=other["headword"],
                     )
-                fields.update(headword=hw, key=key, fold_key=fold_key(hw))
+                fields.update(headword=hw, key=key, fold_key=fold_key(hw, row["language"]))
             if phonetic is not None:
                 fields["phonetic"] = self._text(phonetic, "pronunciation", MAX_FIELD)
             if fields:
@@ -484,7 +541,7 @@ class Store:
         definition = self._text(sense.get("definition"), "meaning", MAX_SENTENCE, required=True)
         pos = self._text(sense.get("part_of_speech"), "part of speech", 40)
         example = self._text(sense.get("example"), "example", MAX_SENTENCE)
-        origin = "user" if sense.get("origin") == "user" else "dictionary"
+        origin = sense.get("origin") if sense.get("origin") in ("user", "ai") else "dictionary"
         same = db.execute(
             "SELECT id FROM senses WHERE word_id=? AND definition=? AND part_of_speech=?", (word_id, definition, pos)
         ).fetchone()
@@ -557,20 +614,21 @@ class Store:
                 dup = db.execute("SELECT id, word_id FROM encounters WHERE client_id=?", (client_id,)).fetchone()
                 if dup:
                     return self._capture_result(db, dup["id"], created_word=False, repeated=True)
-            self._source_row(db, source_id)
+            language = self._source_row(db, source_id)["language"]
             created = False
             if word_id is not None:
                 self._word_row(db, word_id)
             else:
                 hw = self._text(headword, "word", MAX_WORD, word=True) if headword else surface
                 key = word_key(hw)
-                row = db.execute("SELECT id FROM words WHERE key=?", (key,)).fetchone()
+                row = db.execute("SELECT id FROM words WHERE language=? AND key=?", (language, key)).fetchone()
                 if row:
                     word_id = row["id"]
                 else:
                     word_id = db.execute(
-                        "INSERT INTO words(key,fold_key,headword,phonetic,audio_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
-                        (key, fold_key(hw), hw, self._text(phonetic, "pronunciation", MAX_FIELD), str(audio_url or "")[:500], ts, ts),
+                        "INSERT INTO words(language,key,fold_key,headword,phonetic,audio_url,created_at,updated_at)"
+                        " VALUES (?,?,?,?,?,?,?,?)",
+                        (language, key, fold_key(hw, language), hw, self._text(phonetic, "pronunciation", MAX_FIELD), str(audio_url or "")[:500], ts, ts),
                     ).lastrowid
                     created = True
             if not created and (phonetic or audio_url):
@@ -608,7 +666,7 @@ class Store:
             "created_word": created_word,
             "repeated": repeated,
             "previous_encounters": previous,
-            "contains_word": sentence_contains(enc["surface_form"] or word["headword"], enc["sentence"]),
+            "contains_word": sentence_contains(enc["surface_form"] or word["headword"], enc["sentence"], word["language"]),
         }
 
     def update_encounter(self, encounter_id: int, **changes) -> dict:
@@ -669,7 +727,7 @@ class Store:
                 """SELECT w.headword AS word, e.surface_form AS form_in_text, w.phonetic AS pronunciation,
                           COALESCE(s.part_of_speech,'') AS part_of_speech, COALESCE(s.definition,'') AS meaning,
                           COALESCE(s.origin,'') AS meaning_source, e.sentence, src.title AS book,
-                          src.author AS author, e.page, e.created_at AS saved_at
+                          src.author AS author, e.page, e.created_at AS saved_at, w.language AS language
                    FROM encounters e JOIN words w ON w.id=e.word_id JOIN sources src ON src.id=e.source_id
                    LEFT JOIN senses s ON s.id=e.sense_id ORDER BY e.created_at ASC, e.id ASC"""
             ).fetchall()

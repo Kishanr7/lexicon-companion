@@ -1,0 +1,13 @@
+{
+  "__errors__": ["त्रुटि"],
+  "__slow__": ["धीमा"],
+  "__slow_seconds__": 8,
+  "किताब": {"hi": [{"partOfSpeech": "Noun", "language": "Hindi", "definitions": [
+    {"definition": "<a href=\"/wiki/book\">book</a>", "examples": []}]}]},
+  "किताबें": {"hi": [{"partOfSpeech": "Noun", "language": "Hindi", "definitions": [
+    {"definition": "plural of <a>किताब</a> (kitāb)"}]}]},
+  "क़लम": {"hi": [{"partOfSpeech": "Noun", "language": "Hindi", "definitions": [
+    {"definition": "pen"}, {"definition": "pencil; brush"}, {"definition": "(figuratively) writing, style"}]}]},
+  "ज़िद्दी": {"hi": [{"partOfSpeech": "Adjective", "language": "Hindi", "definitions": [
+    {"definition": "stubborn, obstinate"}]}]}
+}
