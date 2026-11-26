@@ -2,10 +2,10 @@
 // All text from the user or the dictionary goes into the page with textContent (via h()),
 // never innerHTML, so nothing pasted from a book can run as code.
 
-import { findSentences, readPhoto, readPhotoWithAI, splitSentences, tokens } from "./pagetext.js?v=0.1.8";
-import { takePhoto } from "./camera.js?v=0.1.8";
+import { findSentences, readPhoto, readPhotoWithAI, splitSentences, tokens } from "./pagetext.js?v=0.1.9";
+import { takePhoto } from "./camera.js?v=0.1.9";
 
-const VERSION = "0.1.8"; // fallback only: About shows the server's own version
+const VERSION = "0.1.9"; // fallback only: About shows the server's own version
 const OUTBOX_KEY = "lc.outbox.v1";
 const DRAFT_KEY = "lc.draft.v1";
 
@@ -66,6 +66,9 @@ function fmtDate(iso) {
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
+const LANGUAGES = { en: "English", hi: "Hindi" };
+const OCR_LANGS = { en: "eng", hi: "hin" };
+
 function where(page, title) {
   return [page ? `p.${page}` : null, title ? `${title}` : null].filter(Boolean).join(" of ");
 }
@@ -80,7 +83,7 @@ function highlight(sentence, form) {
   let len = target.length;
   if (idx < 0 && target.length >= 5 && !target.includes(" ")) {
     const stem = target.slice(0, Math.max(4, target.length - 3));
-    const m = new RegExp(`(^|[^\\p{L}])(${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\p{L}*)`, "u").exec(text);
+    const m = new RegExp(`(^|[^\\p{L}\\p{M}])(${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\p{L}\\p{M}]*)`, "u").exec(text);
     if (m) { idx = m.index + m[1].length; len = m[2].length; }
   }
   if (idx < 0) { span.textContent = sentence; return span; }
@@ -360,14 +363,23 @@ async function viewCapture(bookId) {
   let fromPhoto = !!draft.from_photo; // the sentence was filled in from that text
   const saveDraft = () => store(DRAFT_KEY, {
     ...draft, word: word.value, sentence: sentence.value, page: page.value, page_text: pageText, from_photo: fromPhoto,
-    pick, link_to: linkTo, base_form: baseForm, own: own.value, own_pos: ownPos.value,
+    pick, link_to: linkTo, base_form: baseForm, own: own.value, own_pos: ownPos.value, ai_sense: aiSense,
   });
 
+  const language = current.language || "en";
+  const lang = language === "en" ? undefined : language;
   const word = h("input", { id: "word", name: "word", autocomplete: "off", autocapitalize: "none", autocorrect: "off",
-    spellcheck: "false", enterkeyhint: "next", maxlength: "100", value: draft.word, placeholder: "e.g. obdurate" });
+    spellcheck: "false", enterkeyhint: "next", maxlength: "100", value: draft.word, lang,
+    placeholder: language === "hi" ? "e.g. ज़िद्दी" : "e.g. obdurate" });
+  // AI meanings (Hindi books, only when the admin added an Anthropic key).
+  let aiOn = false;
+  let aiSense = draft.ai_sense || null;
+  if (language !== "en") {
+    api("GET", "/api/session").then((s) => { aiOn = !!s.page_reader; if (lastLookup) renderLookup(lastLookup); }, () => {});
+  }
   const page = h("input", { id: "page", name: "page", inputmode: "numeric", autocomplete: "off", enterkeyhint: "next",
     maxlength: "20", value: draft.page });
-  const sentence = h("textarea", { id: "sentence", name: "sentence", maxlength: "2000", enterkeyhint: "done",
+  const sentence = h("textarea", { id: "sentence", name: "sentence", maxlength: "2000", enterkeyhint: "done", lang,
     placeholder: "Type or paste the sentence where you met it" });
   sentence.value = draft.sentence;
   const own = h("textarea", { id: "own-meaning", name: "own", rows: "2", maxlength: "2000",
@@ -411,7 +423,7 @@ async function viewCapture(bookId) {
           bar.value = 0;
         }
       }
-      if (text === null) text = await readPhoto(file, (f, l) => { bar.value = f; label.textContent = l; });
+      if (text === null) text = await readPhoto(file, (f, l) => { bar.value = f; label.textContent = l; }, OCR_LANGS[language] || "eng");
       if (text.replace(/[^\p{L}]/gu, "").length < 3) throw new Error("No text found in that photo. Try again closer to the page, in good light.");
       pageText = text;
       saveDraft();
@@ -582,6 +594,27 @@ async function viewCapture(bookId) {
       results.append(h("div", { class: "notice warn", id: "not-in-sentence" },
         h("strong", {}, "Check the sentence: "), `it doesn't seem to contain “${r.word}”.`));
     }
+    if (aiSense) {
+      results.append(h("div", { class: "senses", id: "ai-senses" },
+        senseButton(aiSense, { kind: "ai", sense: aiSense }, h("span", { class: "example" }, "From AI, for this sentence"))));
+    } else if (aiOn && language !== "en") {
+      const aiBtn = h("button", { type: "button", class: "link", id: "ai-meaning" }, "✨ Ask AI what it means in this sentence");
+      aiBtn.addEventListener("click", async () => {
+        if (!sentence.value.trim()) { error.textContent = "Add the sentence first: the meaning depends on it."; sentence.focus(); return; }
+        aiBtn.disabled = true;
+        aiBtn.textContent = "Asking AI…";
+        try {
+          const res = await api("POST", "/api/ai-meaning", { word: word.value, sentence: sentence.value, language }, { timeout: 30000 });
+          aiSense = { part_of_speech: res.sense.part_of_speech, definition: res.sense.definition, example: "" };
+          pick = { kind: "ai", sense: aiSense };
+          saveDraft();
+          renderLookup(lastLookup);
+        } catch (e) {
+          aiBtn.replaceWith(h("div", { class: "notice warn", id: "ai-error" }, e.message, " Write your own meaning instead."));
+        }
+      });
+      results.append(aiBtn);
+    }
     const ownBtn = h("button", { type: "button", class: "sense", id: "write-own", "aria-pressed": pick?.kind === "own" ? "true" : "false" },
       "✎ Write my own meaning");
     ownBtn.addEventListener("click", () => choose({ kind: "own" }, ownBtn));
@@ -604,7 +637,7 @@ async function viewCapture(bookId) {
     lastLookup = null;
     updateSaveLabel();
     try {
-      const r = await api("GET", `/api/lookup?word=${encodeURIComponent(term)}&sentence=${encodeURIComponent(sentence.value.slice(0, 1500))}`,
+      const r = await api("GET", `/api/lookup?word=${encodeURIComponent(term)}&language=${language}&sentence=${encodeURIComponent(sentence.value.slice(0, 1500))}`,
         null, { timeout: 9000 });
       if (seq !== lookupSeq) return;
       lastLookup = r;
@@ -620,7 +653,7 @@ async function viewCapture(bookId) {
 
   let debounce;
   word.addEventListener("input", () => {
-    pick = null; linkTo = null; baseForm = null; error.textContent = "";
+    pick = null; linkTo = null; baseForm = null; aiSense = null; error.textContent = "";
     clearTimeout(debounce);
     if (!word.value.trim()) { results.replaceChildren(); lookedUp = ""; }
     else debounce = setTimeout(() => doLookup(), 700);
@@ -649,6 +682,7 @@ async function viewCapture(bookId) {
     let sense = null;
     if (pick?.kind === "existing") sense = { sense_id: pick.sense_id };
     else if (pick?.kind === "dict") sense = { ...pick.sense, origin: "dictionary" };
+    else if (pick?.kind === "ai") sense = { ...pick.sense, origin: "ai" };
     else if (pick?.kind === "own" && own.value.trim()) sense = { definition: own.value, part_of_speech: ownPos.value, origin: "user" };
     const payload = {
       client_id: draft.client_id,
@@ -773,20 +807,24 @@ async function openBookPicker(current) {
   dlg.showModal();
 }
 
-function bookForm({ title = "", author = "", submitLabel, onSave }) {
+function bookForm({ title = "", author = "", language = "en", submitLabel, onSave }) {
   const t = h("input", { id: "book-title", name: "title", maxlength: "300", value: title, autocomplete: "off", enterkeyhint: "next" });
   const a = h("input", { id: "book-author", name: "author", maxlength: "300", value: author, autocomplete: "off" });
+  const l = h("select", { id: "book-language", name: "language" },
+    ...Object.entries(LANGUAGES).map(([code, name]) => h("option", { value: code, selected: code === language }, name)));
   const err = h("div", { class: "field-error", role: "alert" });
   const btn = h("button", { type: "submit", class: "primary block" }, submitLabel);
   let busy = false;
   const form = h("form", { class: "book-form", novalidate: true }, h("label", { for: "book-title" }, "Title"), t,
-    h("label", { for: "book-author" }, "Author"), a, err, btn);
+    h("label", { for: "book-author" }, "Author"), a,
+    h("label", { for: "book-language" }, "Language of the book"), l,
+    h("p", { class: "muted small" }, "Meanings are always in English."), err, btn);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (busy) return;
     if (!t.value.trim()) { err.textContent = "Please enter the title."; t.focus(); return; }
     busy = true; btn.disabled = true;
-    try { await onSave(t.value, a.value); } catch (ex) { err.textContent = ex.message; } finally { busy = false; btn.disabled = false; }
+    try { await onSave(t.value, a.value, l.value); } catch (ex) { err.textContent = ex.message; } finally { busy = false; btn.disabled = false; }
   });
   return form;
 }
@@ -798,16 +836,16 @@ function firstBookView() {
     h("p", { id: "book-list", class: "muted small" }, "No books yet. Your shelves will fill up as you add them."),
     bookForm({
       submitLabel: "Start reading",
-      onSave: async (title, author) => {
-        const b = await createBook(title, author, "reading");
+      onSave: async (title, author, language) => {
+        const b = await createBook(title, author, "reading", language);
         location.hash = `#/books/${b.id}/save`;
       },
     }));
 }
 
-async function createBook(title, author, shelf = "reading") {
+async function createBook(title, author, shelf = "reading", language = "en") {
   try {
-    return await api("POST", "/api/sources", { title, author, shelf });
+    return await api("POST", "/api/sources", { title, author, shelf, language });
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
       await api("PATCH", `/api/sources/${e.data.source_id}`, { shelf });
@@ -969,7 +1007,7 @@ async function viewWord(id) {
     const target = prompt(`Merge “${w.headword}” into which saved word? (e.g. the base form)`);
     if (!target) return;
     try {
-      const r = await api("GET", `/api/lookup?word=${encodeURIComponent(target)}`);
+      const r = await api("GET", `/api/lookup?word=${encodeURIComponent(target)}&language=${w.language || "en"}`);
       if (!r.existing) { toast(`You haven't saved “${target}”.`); return; }
       if (r.existing.id === id) { toast("That's this word."); return; }
       mergeInto(id, r.existing.id);
@@ -1009,7 +1047,7 @@ function senseCard(s) {
   const card = h("div", { class: "card sense-card" },
     s.part_of_speech ? h("span", { class: "pos" }, s.part_of_speech) : null, s.definition,
     s.example ? h("span", { class: "example" }, `“${s.example}”`) : null,
-    h("div", { class: "muted small" }, s.origin === "user" ? "Your own meaning" : "From the dictionary"));
+    h("div", { class: "muted small" }, { user: "Your own meaning", ai: "From AI, for the sentence" }[s.origin] || "From the dictionary"));
   const edit = h("button", { type: "button", class: "link" }, "Edit");
   const del = h("button", { type: "button", class: "link danger" }, "Delete");
   edit.addEventListener("click", () => card.replaceWith(senseForm(s, async (data) => { await api("PATCH", `/api/senses/${s.id}`, data); route(); })));
@@ -1111,8 +1149,8 @@ async function viewShelves() {
     const submitLabels = { reading: "Add and start reading", want: "Add to Want to read", finished: "Add to Finished" };
     const form = bookForm({
       submitLabel: submitLabels[shelf],
-      onSave: async (title, author) => {
-        const b = await createBook(title, author, shelf);
+      onSave: async (title, author, language) => {
+        const b = await createBook(title, author, shelf, language);
         store(DRAFT_KEY, undefined);
         if (shelf === "reading") location.hash = `#/books/${b.id}/save`;
         else { toast(`Added to ${SHELF_NAMES[shelf]}.`); location.hash = "#/"; route(); }
@@ -1160,7 +1198,8 @@ async function viewBook(id) {
     h("div", { class: "book-head-text" },
       h("h1", { id: "book-title-h" }, b.title),
       b.author ? h("p", { class: "muted" }, b.author) : null,
-      h("p", { class: "muted small" }, `${b.word_count} word${b.word_count === 1 ? "" : "s"} · ${n} saved sentence${n === 1 ? "" : "s"}`),
+      h("p", { class: "muted small", id: "book-stats" }, [b.language && b.language !== "en" ? LANGUAGES[b.language] : null,
+        `${b.word_count} word${b.word_count === 1 ? "" : "s"}`, `${n} saved sentence${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ")),
       shelfPicker(b.shelf, async (shelf) => {
         try { await api("PATCH", `/api/sources/${id}`, { shelf }); toast(`Moved to ${SHELF_NAMES[shelf]}.`); }
         catch (e) { toast(e.message); route(); }
@@ -1175,10 +1214,10 @@ async function viewBook(id) {
   if (!n) list.append(h("li", { class: "empty" }, "No words saved from this book yet."));
 
   // Less frequent actions, tucked away.
-  const editBtn = h("button", { type: "button", id: "edit-book" }, "Edit title or author");
+  const editBtn = h("button", { type: "button", id: "edit-book" }, "Edit title, author or language");
   editBtn.addEventListener("click", () => {
-    header.querySelector(".book-head-text").replaceWith(bookForm({ title: b.title, author: b.author, submitLabel: "Save book",
-      onSave: async (title, author) => { await api("PATCH", `/api/sources/${id}`, { title, author }); route(); } }));
+    header.querySelector(".book-head-text").replaceWith(bookForm({ title: b.title, author: b.author, language: b.language, submitLabel: "Save book",
+      onSave: async (title, author, language) => { await api("PATCH", `/api/sources/${id}`, { title, author, language }); route(); } }));
   });
   const coverBtn = h("button", { type: "button", id: "cover-photo" }, "📷 Photograph the cover");
   coverBtn.addEventListener("click", async () => {
@@ -1452,7 +1491,7 @@ async function viewMore() {
     h("h2", {}, "About"),
     h("p", {}, `lexicon-companion ${health?.version || VERSION}`),
     health ? h("p", { class: "muted small" }, `${health.words} words · ${health.encounters} sentences · ${health.sources} books · dictionary: ${health.dictionary}`) : null,
-    h("p", { class: "muted small" }, "Your data stays on your own server. Only these leave it: a word you look up, to the free dictionary (unless lookups are off); a book's title and author, to Open Library or Google Books to find its cover; and, only if the admin added an Anthropic key, a page photo you scan, to Anthropic to read it. No tracking, no ads."));
+    h("p", { class: "muted small" }, "Your data stays on your own server. Only these leave it: a word you look up, to the free dictionary or, for Hindi books, Wiktionary (unless lookups are off); a book's title and author, to Open Library or Google Books to find its cover; and, only if the admin added an Anthropic key, a page photo you scan, or a Hindi word and its sentence when you ask AI for the meaning, to Anthropic. No tracking, no ads."));
 }
 
 // ---------------------------------------------------------------------------------

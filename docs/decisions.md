@@ -314,3 +314,46 @@ reader is off, offline or fails, so scanning never depends on it.
   timeouts and typed errors. Each error maps to a plain sentence for the reader.
 - **Privacy:** in AI mode the page photo goes to Anthropic; the About note, README and
   this file say so. Nothing else leaves the server.
+
+## 21. Hindi and Urdu books, with English meanings (v0.1.9, scope change)
+
+**Decision.** The product widens from "English words" to the words a reader meets in
+their books in English, Hindi (v0.1.9) and Urdu (v0.1.10). Meanings stay in English.
+CLAUDE.md §1 says so. Agreed with kish on 2026-11-24.
+
+- **Why.** kish reads Hindi and Urdu books too and meets the same problem there: a word
+  looked up, written in the margin, forgotten. The backbone (the word in the sentence
+  where it was met) works in any language.
+- **The rules don't change.** Every word keeps its sentence, book and page; one word,
+  many encounters; free mode works without AI; nothing leaves the server except what
+  free mode already sends (the word to a dictionary).
+- **A language belongs to the book**, and a word belongs to the language of the book
+  where it was first saved. Words are matched only within a language, so the same
+  letters in two languages stay two words. Existing books and words become English.
+- **Hindi first** because the free on-device reader reads Devanagari; Urdu's Nastaliq
+  needs the AI reader and right-to-left layout, so it follows in v0.1.10.
+- **Given up:** linking the same spoken word across Hindi and Urdu scripts, and
+  romanised spellings. Both are possible later on the same data.
+
+
+## 22. How Hindi is built (v0.1.9)
+
+- **Uniqueness is `(language, key)`.** SQLite can't change a constraint in place, so
+  upgrade 3 rebuilds `words` (foreign keys off while it runs, checked afterwards). The
+  alternative, a language prefix inside `key`, would have leaked into search and sorting.
+- **The key stays the same function for every script:** NFC (which writes every nukta
+  letter one way: U+0958 becomes क + ़), invisible joiners removed, punctuation and dandas
+  trimmed, casefold. Word edges are found by Unicode category (letters, digits, marks),
+  because Devanagari vowel signs are combining marks, not `\w`.
+- **Other forms are suggestions only**, from a short list of Hindi endings (ें, ों, े, ी,
+  ियाँ, ता/ती/ते…). The loose suggestion key drops the nukta and reads chandrabindu as
+  anusvara; vowel signs stay because they change the word.
+- **Wiktionary's REST `page/definition` endpoint** for free Hindi meanings: one request,
+  sections keyed by language code, English glosses; HTML is reduced to text. "Plural of X"
+  entries lead to the base word, as for English.
+- **AI meanings reuse the page reader's key and settings** (Claude Haiku 5.5, thinking off,
+  low effort, 120 output tokens) and only on request, so a reader pays only when they ask.
+- **Tesseract `hin`** (`4.0.0_best_int`, 1.4 MB, the same source as `eng`) is bundled and
+  loaded only when a Hindi book's photo is read. **Noto Sans Devanagari** comes from
+  Fontsource's Devanagari subset (about 50 KB a weight) with a `unicode-range`, so English
+  readers never download it.

@@ -29,7 +29,8 @@ class Server:
     def __init__(self, tmp_path, accounts=None):
         self.store = None if accounts else Store(tmp_path / "e2e.sqlite")
         self.port = free_port()
-        self.app = create_app(self.store, f"fixture:{FIXTURE_DICT}", accounts=accounts)
+        self.app = create_app(self.store, f"fixture:{FIXTURE_DICT}", accounts=accounts,
+                              hindi_dictionary=f"fixture:{FIXTURE_DICT.parent / 'hindi.json'}")
         config = uvicorn.Config(self.app, port=self.port, log_level="warning")
         self.server = uvicorn.Server(config)
         self.thread = threading.Thread(target=self.server.run, daemon=True)

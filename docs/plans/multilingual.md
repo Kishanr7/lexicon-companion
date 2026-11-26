@@ -1,7 +1,7 @@
 # Plan: Hindi and Urdu books
 
-Status: agreed with kish on 2026-11-24, not started. Build after the usage limit resets
-(Thursday 2026-11-26), before Step 2 (v0.2).
+Status: agreed with kish on 2026-11-24. v0.1.9 (Hindi) built on 2026-11-26; Urdu (v0.1.10)
+next, before Step 2 (v0.2).
 
 ## Decisions
 

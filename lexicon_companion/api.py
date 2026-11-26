@@ -21,10 +21,10 @@ import shutil
 import sqlite3
 
 from .accounts import COOKIE, SESSION_DAYS, Accounts
-from .dictionary import Lookup, Provider, lookup_with_inflections, make_provider
+from .dictionary import Lookup, Provider, lookup_with_inflections, make_hindi_provider, make_provider
 from .pagereader import PageReader, PageReaderError
 from .store import Conflict, Invalid, NotFound, Store
-from .text import clean_word, sentence_contains, word_key
+from .text import LANGUAGES, clean_text, clean_word, sentence_contains, word_key
 
 STATIC = Path(__file__).parent / "static"
 
@@ -34,6 +34,7 @@ class SourceIn(BaseModel):
     author: str | None = None
     kind: str = "book"
     shelf: str | None = None
+    language: str | None = None
 
 
 class CurrentIn(BaseModel):
@@ -73,6 +74,12 @@ class EncounterPatch(BaseModel):
 class WordPatch(BaseModel):
     headword: str | None = None
     phonetic: str | None = None
+
+
+class AIMeaningIn(BaseModel):
+    word: str | None = None
+    sentence: str | None = None
+    language: str = "hi"
 
 
 class MergeIn(BaseModel):
@@ -118,9 +125,16 @@ OPEN_PATHS = ("/api/ping", "/api/session", "/api/login", "/api/logout", "/api/se
 
 def create_app(store: Store | None = None, dictionary: Provider | str = "free",
                accounts: Accounts | None = None, covers: Covers | None = None,
-               page_reader: PageReader | None = None) -> FastAPI:
-    """One user (``store``, no sign-in: local use and tests) or many (``accounts``)."""
+               page_reader: PageReader | None = None, hindi_dictionary: Provider | str | None = None) -> FastAPI:
+    """One user (``store``, no sign-in: local use and tests) or many (``accounts``).
+
+    ``hindi_dictionary`` defaults to Wiktionary when ``dictionary`` is the free one, and
+    to off otherwise, so tests and offline setups never reach the network by surprise."""
     provider = make_provider(dictionary) if isinstance(dictionary, str) else dictionary
+    if hindi_dictionary is None:
+        hindi_dictionary = "wiktionary" if dictionary == "free" else "off"
+    hindi = make_hindi_provider(hindi_dictionary) if isinstance(hindi_dictionary, str) else hindi_dictionary
+    providers = {"en": provider, "hi": hindi}
     app = FastAPI(title="lexicon-companion", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.dictionary = provider
     app.state.accounts = accounts
@@ -308,7 +322,7 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
 
     @app.post("/api/sources", status_code=201)
     def create_source(body: SourceIn):
-        src = S().create_source(body.title, body.author or "", body.kind, body.shelf or "reading")
+        src = S().create_source(body.title, body.author or "", body.kind, body.shelf or "reading", body.language or "en")
         find_cover(src)
         return src
 
@@ -319,7 +333,7 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     @app.patch("/api/sources/{source_id}")
     def update_source(source_id: int, body: SourceIn):
         before = S().get_source(source_id)
-        src = S().update_source(source_id, body.title, body.author, body.shelf)
+        src = S().update_source(source_id, body.title, body.author, body.shelf, body.language)
         if (src["title"], src["author"]) != (before["title"], before["author"]):
             find_cover(src)
         return src
@@ -429,19 +443,23 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     # -- lookup (the first step of saving a word) ------------------------------------------
 
     @app.get("/api/lookup")
-    def lookup(word: str = Query(""), sentence: str = Query("")):
+    def lookup(word: str = Query(""), sentence: str = Query(""), language: str = Query("en")):
         shown = clean_word(word)
         key = word_key(word)
         if not key:
             raise Invalid("Please enter the word.", "word")
         if len(key) > 100:
             raise Invalid("The word is too long (at most 100 characters).", "word")
-        cached = S().cache_get(key, provider.name)
+        if language not in LANGUAGES:
+            raise Invalid("Unknown language.", "language")
+        source = providers[language]
+        term = key if language == "en" else f"{language}:{key}"  # one cache, keyed by language
+        cached = S().cache_get(term, source.name)
         if cached is not None:
             result = Lookup.from_dict(cached)
         else:
-            result = lookup_with_inflections(provider, shown)
-            S().cache_put(key, provider.name, result.to_dict())
+            result = lookup_with_inflections(source, shown, language)
+            S().cache_put(term, source.name, result.to_dict())
         # Save new words the way the dictionary spells them: "Ameliorated" at the start
         # of a sentence is stored as "ameliorated", while "Byzantine" keeps its capital.
         headword = shown
@@ -451,11 +469,30 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
             "word": shown,
             "key": key,
             "headword": headword,
-            "existing": S().find_word(shown),
-            "similar": S().similar_words(shown),
+            "language": language,
+            "existing": S().find_word(shown, language),
+            "similar": S().similar_words(shown, language=language),
             "dictionary": result.to_dict(),
-            "contains_word": sentence_contains(shown, sentence) if sentence.strip() else None,
+            "contains_word": sentence_contains(shown, sentence, language) if sentence.strip() else None,
         }
+
+    @app.post("/api/ai-meaning")
+    def ai_meaning(body: AIMeaningIn):
+        """The English meaning that fits the sentence, from Claude (AI mode only)."""
+        if not app.state.page_reader.enabled:
+            return JSONResponse({"error": "AI meanings are off.", "reader": "off"}, status_code=409)
+        word, sentence = clean_word(body.word), clean_text(body.sentence)
+        if not word or len(word) > 100:
+            raise Invalid("Please enter the word.", "word")
+        if not sentence:
+            raise Invalid("Add the sentence first: the meaning depends on it.", "sentence")
+        if body.language not in LANGUAGES:
+            raise Invalid("Unknown language.", "language")
+        try:
+            sense = app.state.page_reader.meaning(word, sentence[:2000], body.language)
+        except PageReaderError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=502)
+        return {"sense": {**sense, "origin": "ai"}, "model": app.state.page_reader.model}
 
     # -- encounters -------------------------------------------------------------------------
 
@@ -541,7 +578,7 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     def export_csv():
         rows = S().export_rows()
         columns = ["word", "form_in_text", "pronunciation", "part_of_speech", "meaning", "meaning_source",
-                   "sentence", "book", "author", "page", "saved_at"]
+                   "sentence", "book", "author", "page", "saved_at", "language"]
         buf = io.StringIO()
         writer = csv.writer(buf, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
         writer.writerow(columns)

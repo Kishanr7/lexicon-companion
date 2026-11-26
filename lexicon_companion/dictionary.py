@@ -10,10 +10,14 @@ Providers:
   ``free``          the Free Dictionary API (default)
   ``off``           no lookups at all; the user writes every meaning
   ``fixture:PATH``  a local JSON file, used by the tests and for offline demos
+
+Hindi words are looked up in English Wiktionary (its Hindi sections, with English
+meanings) through Wikimedia's REST API, also free and without an account.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import time
@@ -177,6 +181,85 @@ class FixtureDictionary:
         return Lookup("ok", entries) if entries else Lookup("not_found")
 
 
+_TAG = re.compile(r"<[^>]+>")
+
+
+def _plain(fragment: object) -> str:
+    """Wiktionary definitions come as small HTML fragments: keep the text only."""
+    return re.sub(r"\s+", " ", html.unescape(_TAG.sub("", str(fragment or "")))).strip()
+
+
+def parse_wiktionary(payload: object, language: str, term: str) -> list[Entry]:
+    """Entries for one language from a Wikimedia REST ``page/definition`` reply."""
+    if not isinstance(payload, dict):
+        return []
+    senses: list[Sense] = []
+    for section in payload.get(language) or []:
+        if not isinstance(section, dict):
+            continue
+        pos = str(section.get("partOfSpeech") or "").lower()
+        for d in section.get("definitions") or []:
+            if not isinstance(d, dict):
+                continue
+            text = _plain(d.get("definition"))
+            if not text:
+                continue
+            examples = [_plain(x) for x in d.get("examples") or [] if isinstance(x, str)]
+            senses.append(Sense(pos, text, next((x for x in examples if x), "")))
+    return [Entry(term, "", "", senses)] if senses else []
+
+
+class Wiktionary:
+    """English Wiktionary's sections for one language (``hi``), English meanings."""
+
+    url = "https://en.wiktionary.org/api/rest_v1/page/definition/"
+
+    def __init__(self, language: str = "hi", timeout: float = 6.0, client: httpx.Client | None = None):
+        self.language = language
+        self.name = f"wiktionary-{language}"
+        self.client = client or httpx.Client(
+            timeout=httpx.Timeout(timeout, connect=3.0),
+            headers={"User-Agent": "lexicon-companion (self-hosted)"},
+        )
+
+    def parse(self, payload: object, term: str) -> Lookup:
+        entries = parse_wiktionary(payload, self.language, term)
+        return Lookup("ok", entries) if entries else Lookup("not_found")
+
+    def fetch(self, term: str) -> Lookup:
+        try:
+            r = self.client.get(self.url + quote(term, safe=""))
+        except httpx.HTTPError as exc:
+            return Lookup("error", message=f"Wiktionary could not be reached ({type(exc).__name__}).")
+        if r.status_code == 404:
+            return Lookup("not_found")
+        if r.status_code != 200:
+            return Lookup("error", message=f"Wiktionary replied with an error ({r.status_code}).")
+        try:
+            return self.parse(r.json(), term)
+        except ValueError:
+            return Lookup("error", message="Wiktionary sent a reply that could not be read.")
+
+
+class FixtureWiktionary(Wiktionary):
+    """Reads ``{"word": <REST page/definition reply>}``; ``__errors__`` and ``__slow__``
+    work as in :class:`FixtureDictionary`."""
+
+    def __init__(self, path: str | Path, language: str = "hi"):
+        self.language = language
+        self.name = f"fixture-{language}"
+        self.data = json.loads(Path(path).read_text(encoding="utf-8"))
+
+    def fetch(self, term: str) -> Lookup:
+        key = word_key(term)
+        if key in self.data.get("__slow__", []):
+            time.sleep(float(self.data.get("__slow_seconds__", 3)))
+        if key in self.data.get("__errors__", []):
+            return Lookup("error", message="Wiktionary could not be reached (fixture error).")
+        raw = self.data.get(key)
+        return Lookup("not_found") if raw is None else self.parse(raw, term)
+
+
 class NoDictionary:
     name = "off"
 
@@ -193,6 +276,18 @@ def make_provider(spec: str) -> Provider:
     if spec == "free":
         return FreeDictionary()
     raise ValueError(f"Unknown dictionary provider {spec!r}; use 'free', 'off' or 'fixture:PATH'.")
+
+
+def make_hindi_provider(spec: str) -> Provider:
+    """``wiktionary`` (default), ``off``, or ``fixture:PATH`` (Wiktionary-shaped JSON)."""
+    spec = (spec or "wiktionary").strip()
+    if spec == "off":
+        return NoDictionary()
+    if spec.startswith("fixture:"):
+        return FixtureWiktionary(spec.split(":", 1)[1])
+    if spec == "wiktionary":
+        return Wiktionary("hi")
+    raise ValueError(f"Unknown Hindi dictionary {spec!r}; use 'wiktionary', 'off' or 'fixture:PATH'.")
 
 
 # Wiktionary gives many inflected forms an entry of their own whose only meaning points
@@ -225,13 +320,31 @@ def form_of_base(lookup: Lookup, key: str) -> str:
     return base if related(key, base) else ""
 
 
-def lookup_with_inflections(provider: Provider, term: str) -> Lookup:
+# Hindi inflections on Wiktionary: "oblique plural of किताब (kitāb)", "inflection of लड़का".
+_HI_FORM_OF = re.compile(
+    r"\b(?:plural|singular|oblique|vocative|inflection|form|feminine|masculine|participle|"
+    r"perfective|imperfective|habitual|tense)\b[^.;]*?\bof\s+([\u0900-\u097f]+)"
+)
+
+
+def hindi_form_of_base(lookup: Lookup) -> str:
+    bases = set()
+    for entry in lookup.entries:
+        for sense in entry.senses:
+            m = _HI_FORM_OF.search(sense.definition.lower())
+            if not m:
+                return ""
+            bases.add(m.group(1))
+    return bases.pop() if len(bases) == 1 else ""
+
+
+def lookup_with_inflections(provider: Provider, term: str, language: str = "en") -> Lookup:
     """Look the term up; if unknown, or if it is only listed as an inflection, use the
     base form instead (ameliorated -> ameliorate). ``matched`` says which form was used."""
     first = provider.fetch(term)
     if first.status == "ok":
         first.matched = term
-        base = form_of_base(first, word_key(term))
+        base = hindi_form_of_base(first) if language == "hi" else form_of_base(first, word_key(term))
         if base:
             result = provider.fetch(base)
             if result.status == "ok":
@@ -240,7 +353,7 @@ def lookup_with_inflections(provider: Provider, term: str) -> Lookup:
         return first
     if first.status != "not_found":
         return first
-    for candidate in lemma_candidates(word_key(term))[:4]:
+    for candidate in lemma_candidates(word_key(term), language)[:4]:
         result = provider.fetch(candidate)
         if result.status == "ok":
             result.matched = candidate
