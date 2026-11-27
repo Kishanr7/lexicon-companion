@@ -11,8 +11,8 @@
   <meta name="apple-mobile-web-app-title" content="Lexicon">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/static/icons/icon.svg?v=0.1.9" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=0.1.9">
+  <link rel="icon" href="/static/icons/icon.svg?v=0.1.9.1" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=0.1.9.1">
   <script>
     // Apply the reader's page theme, font and size before anything is drawn (no flash).
     try {
@@ -24,7 +24,7 @@
       document.querySelector('meta[name="theme-color"]').content = dark ? "#141414" : a.theme === "sepia" ? "#f3ead7" : "#fbfaf7";
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=0.1.9">
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.9.1">
 </head>
 <body>
   <div id="sync-banner" class="banner" hidden></div>
@@ -37,6 +37,6 @@
   </nav>
   <div id="toast" class="toast" role="status" hidden></div>
   <noscript>Lexicon needs JavaScript to run.</noscript>
-  <script type="module" src="/static/app.js?v=0.1.9"></script>
+  <script type="module" src="/static/app.js?v=0.1.9.1"></script>
 </body>
 </html>

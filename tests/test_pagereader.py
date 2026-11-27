@@ -73,7 +73,8 @@ def test_reader_model_can_be_changed_by_the_server(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("media, data, message", [
-    ("image/gif", JPEG, "JPEG, PNG or WebP"),
+    ("image/jpeg", b"GIF89a" + b"0" * 100, "JPEG, PNG or WebP"),
+    ("image/jpeg", b"not a picture", "JPEG, PNG or WebP"),
     ("image/jpeg", b"", "too large"),
     ("image/jpeg", b"0" * (5 * 1024 * 1024 + 1), "too large"),
 ])
@@ -102,6 +103,33 @@ def status_error(cls, code):
 def test_reader_turns_api_failures_into_plain_messages(tmp_path, error, message):
     with pytest.raises(PageReaderError, match=message):
         make_reader(tmp_path, FakeClient(error=error)).read(JPEG, "image/jpeg")
+
+
+def test_reader_sends_the_type_the_bytes_really_are(tmp_path):
+    # Regression: a phone sent a PNG labelled image/jpeg and Claude refused it with a 400.
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 100
+    fake = FakeClient()
+    make_reader(tmp_path, fake).read(png, "image/jpeg")
+    assert fake.calls[0]["messages"][0]["content"][0]["source"]["media_type"] == "image/png"
+
+
+def test_a_400_says_why(tmp_path):
+    body = {"type": "error", "error": {"type": "invalid_request_error", "message": "Could not process image"}}
+    error = anthropic.BadRequestError("x", response=httpx2.Response(400, request=REQ), body=body)
+    with pytest.raises(PageReaderError, match=r"failed \(400\): Could not process image\."):
+        make_reader(tmp_path, FakeClient(error=error)).read(JPEG, "image/jpeg")
+
+
+@pytest.mark.parametrize("reply, text, page", [
+    ("Page: 131\n\nShe was resplendent.", "She was resplendent.", "131"),
+    ("Page: none\n\nShe was resplendent.", "She was resplendent.", None),
+    ("page: - 7 -\nOne line.", "One line.", "7"),
+    ("Page: none", "", None),
+    ("No page line at all.", "No page line at all.", None),
+])
+def test_reader_finds_the_page_number(tmp_path, reply, text, page):
+    reader = make_reader(tmp_path, FakeClient(reply=reply))
+    assert reader.read_page(JPEG, "image/jpeg") == {"text": text, "page": page}
 
 
 def test_reader_reports_a_refusal(tmp_path):
@@ -136,6 +164,9 @@ def test_admin_saves_key_then_a_photo_is_read(api):
     assert api.get("/api/session").json()["page_reader"] is True
     page = api.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"})
     assert page.status_code == 200 and page.json()["text"] == "Nothing could ameliorate it."
+    assert page.json()["page"] is None
+    api.fake.reply = "Page: 42\n\nNothing could ameliorate it."
+    assert api.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).json()["page"] == "42"
     api.put("/api/reader-settings", json={"anthropic_key": ""})
     assert api.get("/api/session").json()["page_reader"] is False
 
@@ -162,3 +193,26 @@ def test_only_the_admin_sets_the_key_but_every_reader_can_scan(tmp_path):
     assert a.put("/api/reader-settings", json={"anthropic_key": KEY}).status_code == 200
     assert b.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).json()["text"] == "A page."
     assert TestClient(app).post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).status_code == 401
+
+
+def test_reading_a_page_does_not_block_the_server(tmp_path, monkeypatch):
+    # Regression: the Claude call ran on the event loop, so every other request waited
+    # for it (seconds per page, up to 90 s with a retry).
+    import asyncio
+
+    on_loop = []
+
+    class Probe(FakeClient):
+        def create(self, **kw):
+            try:
+                asyncio.get_running_loop()
+                on_loop.append(True)
+            except RuntimeError:
+                on_loop.append(False)
+            return super().create(**kw)
+
+    from lexicon_companion.store import Store
+    reader = make_reader(tmp_path, Probe())
+    c = TestClient(create_app(Store(tmp_path / "s.sqlite"), f"fixture:{FIXTURE_DICT}", page_reader=reader))
+    r = c.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"})
+    assert r.status_code == 200 and on_loop == [False]

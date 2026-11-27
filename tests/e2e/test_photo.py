@@ -107,12 +107,13 @@ def ai_reader(server, tmp_path, fake):
 def test_ai_reader_reads_the_photo_when_the_admin_added_a_key(ui: Page, server, page_photo, tmp_path):
     from tests.test_pagereader import FakeClient
 
-    fake = FakeClient(reply="He stood there, obdurate, while the rain came down.")
+    fake = FakeClient(reply="Page: 131\n\nHe stood there, obdurate, while the rain came down.")
     ai_reader(server, tmp_path, fake)
     add_first_book(ui)
     ui.fill("#word", "obdurate")
     ui.set_input_files("#photo-input", str(page_photo))
     expect(ui.locator("#sentence")).to_have_value("He stood there, obdurate, while the rain came down.")
+    expect(ui.locator("#page")).to_have_value("131")  # read from the photo, not typed
     (call,) = fake.calls
     assert call["messages"][0]["content"][0]["source"]["media_type"] == "image/jpeg"
 

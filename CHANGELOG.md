@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.9.1] - 2026-11-27: Page scans that reach the AI reader
+
+### Fixed
+- **Scanning a page with the AI reader failed on phones** with "The AI page reader
+  failed (400)" and always fell back to reading on the device. The server trusted the
+  photo's label; it now checks what the picture really is (JPEG, PNG or WebP) before
+  sending it, and the browser labels the photo with the type it really made.
+- A failed AI read now says why (the API's own reason), not only a number.
+- Reading a page with the AI reader no longer holds up the server for everyone else
+  while Claude answers.
+
+### Added
+- **The page number comes from the photo.** Scanning a page fills in Page with the
+  number printed on it: the AI reader reports it, and reading on the device looks for a
+  lone number or a running header or footer ending in one.
+
 ## [0.1.9] - 2026-11-26: Hindi books
 
 ### Added
@@ -186,7 +202,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.9.1...HEAD
+[0.1.9.1]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.9...v0.1.9.1
 [0.1.9]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.6...v0.1.7
