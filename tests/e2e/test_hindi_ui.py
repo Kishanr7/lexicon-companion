@@ -71,11 +71,14 @@ def test_hindi_page_text_functions(ui: Page):
           split: m.splitSentences('राम घर गया। सीता आई॥ क्या तुम आओगे? हाँ। یہ کتاب ہے۔ کیا یہ؟ ہاں'),
           tokens: m.tokens('“किताबें।” लड़का').map(t => t.word),
           found: m.findSentences('राम आया। तीन किताबें थीं।', 'किताब'),
+          pages: ['131\\nThe text goes on.', 'THE BOY WITH A BROKEN HEART  131\\nText', 'Text\\n- 42 -',
+                  'Text\\nand more text', '1984 was the year it all began, and nobody\\nnoticed'].map(m.pageNumber),
         };
     }""")
     assert r["split"] == ["राम घर गया।", "सीता आई॥", "क्या तुम आओगे?", "हाँ।", "یہ کتاب ہے۔", "کیا یہ؟", "ہاں"]
     assert r["tokens"] == ["किताबें", None, "लड़का"]
     assert r["found"] == ["तीन किताबें थीं।"]
+    assert r["pages"] == ["131", "131", "42", None, None]
 
 
 def test_ai_meaning_for_a_hindi_word(ui: Page, server, tmp_path):

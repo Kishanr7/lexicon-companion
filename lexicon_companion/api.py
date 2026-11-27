@@ -395,10 +395,10 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
         try:
             # The Claude call takes seconds: run it in a worker thread so the server
             # keeps answering everyone else meanwhile.
-            text = await run_in_threadpool(app.state.page_reader.read, await request.body(), media_type)
+            read = await run_in_threadpool(app.state.page_reader.read_page, await request.body(), media_type)
         except PageReaderError as exc:
             return JSONResponse({"error": str(exc)}, status_code=502)
-        return {"text": text, "model": app.state.page_reader.model}
+        return {**read, "model": app.state.page_reader.model}
 
     @app.get("/api/sources/{source_id}/cover")
     def get_cover(source_id: int):

@@ -14,7 +14,9 @@ roughly $0.0005 at the time of writing.
 from __future__ import annotations
 
 import base64
+import logging
 import os
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -23,14 +25,32 @@ import anthropic
 DEFAULT_MODEL = "claude-haiku-5-5"
 MEDIA_TYPES = {"image/jpeg", "image/png", "image/webp"}
 MAX_BYTES = 5 * 1024 * 1024  # the API's per-image limit
+log = logging.getLogger(__name__)
+
+
+def sniff(image: bytes) -> str | None:
+    """The picture's real type from its first bytes. Phones don't always send what the
+    upload says (a PNG labelled JPEG), and the API refuses a mismatch with a 400."""
+    if image[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if image[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if image[:4] == b"RIFF" and image[8:12] == b"WEBP":
+        return "image/webp"
+    if image[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return None
 
 PROMPT = (
     "This is a phone photo of a page from a printed book. Transcribe the body text of "
     "the page exactly as printed, in reading order. Join words hyphenated across line "
     "breaks, and join lines into whole sentences; keep a blank line between paragraphs. "
     "Leave out running headers, footers and page numbers. Do not correct, summarise or "
-    "comment: output only the page's text. If there is no readable text, output nothing."
+    "comment. Start your reply with one line \"Page: N\", where N is the page number "
+    "printed on the page, or \"Page: none\" if none is visible; then a blank line; then "
+    "only the page's text. If there is no readable text, output only the Page line."
 )
+PAGE_LINE = re.compile(r"\s*page\s*[:\-]\s*([^\n]*)\n?", re.I)
 
 
 MEANING_PROMPT = (
@@ -76,13 +96,18 @@ class PageReader:
         self.key_file.chmod(0o600)
 
     def read(self, image: bytes, media_type: str) -> str:
+        return self.read_page(image, media_type)["text"]
+
+    def read_page(self, image: bytes, media_type: str = "") -> dict:
+        """The page's text, and its printed page number (or None)."""
         key = self.key()
         if not key:
             raise PageReaderError("The AI page reader is off.")
-        if media_type not in MEDIA_TYPES:
-            raise PageReaderError("Send the photo as a JPEG, PNG or WebP picture.")
         if not image or len(image) > MAX_BYTES:
             raise PageReaderError("That photo is too large to read (at most 5 MB).")
+        media_type = sniff(image)
+        if media_type not in MEDIA_TYPES:
+            raise PageReaderError("Send the photo as a JPEG, PNG or WebP picture.")
         response = self._create(key, "AI page reader", 4000, [
             {"type": "image", "source": {"type": "base64", "media_type": media_type,
                                          "data": base64.standard_b64encode(image).decode("ascii")}},
@@ -90,7 +115,14 @@ class PageReader:
         ])
         if response.stop_reason == "refusal":
             raise PageReaderError("The AI page reader declined this photo.")
-        return "\n".join(b.text for b in response.content if b.type == "text").strip()
+        text = "\n".join(b.text for b in response.content if b.type == "text").strip()
+        page = None
+        m = PAGE_LINE.match(text)
+        if m:
+            text = text[m.end():].strip()
+            digits = re.fullmatch(r"\D{0,3}(\d{1,5})\D{0,3}", m.group(1).strip())
+            page = digits.group(1).lstrip("0") or None if digits else None
+        return {"text": text, "page": page}
 
     def meaning(self, word: str, sentence: str, language: str) -> dict:
         """The English meaning of ``word`` as used in ``sentence``: one short sense.
@@ -135,4 +167,11 @@ class PageReader:
         except anthropic.APIConnectionError:
             raise PageReaderError(f"Couldn't reach the {what}.")
         except anthropic.APIStatusError as exc:
-            raise PageReaderError(f"The {what} failed ({exc.status_code}).")
+            # Say why: a bare "(400)" left the reader (and us) guessing.
+            reason = ""
+            if isinstance(exc.body, dict):
+                err = exc.body.get("error")
+                reason = (err.get("message") if isinstance(err, dict) else "") or ""
+            log.warning("%s failed (%s): %s", what, exc.status_code, reason or exc)
+            reason = " ".join(str(reason).split())[:200]
+            raise PageReaderError(f"The {what} failed ({exc.status_code}){': ' + reason if reason else ''}.")

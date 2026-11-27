@@ -133,18 +133,33 @@ export async function readPhoto(file, onProgress = () => {}, lang = "eng") {
   }, lang);
   const image = await toCanvas(file).catch(() => { throw new Error("That file couldn't be opened as a picture."); });
   const { data } = await worker.recognize(image);
-  return cleanOcr(data.text);
+  return { text: cleanOcr(data.text), page: pageNumber(data.text) };
+}
+
+// The printed page number from raw OCR text: a line that is only a number, or a short
+// running header or footer that starts or ends with one ("131  THE BOY WITH…").
+export function pageNumber(raw) {
+  const lines = (raw || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  for (const line of [lines[0], lines[lines.length - 1]]) {
+    if (!line) continue;
+    const m = line.match(/^\D{0,2}(\d{1,4})\D{0,2}$/) ||
+      (line.length <= 50 && (line.match(/^(\d{1,4})\s+[^\d.,;:!?]+$/) || line.match(/^[^\d.,;:!?]+\s(\d{1,4})$/)));
+    if (m && +m[1] > 0) return String(+m[1]);
+  }
+  return null;
 }
 
 // Read the page with the server's optional AI reader. The photo is shrunk to the
 // model's working size first (1568 px on the long side, JPEG), which keeps the upload
-// small and the cost per page minimal. Throws an Error whose message suits the reader.
+// small and the cost per page minimal. Returns { text, page }; throws an Error whose
+// message suits the reader.
 export async function readPhotoWithAI(file) {
   const canvas = await toCanvas(file, 1568).catch(() => { throw new Error("That file couldn't be opened as a picture."); });
   const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
   if (!blob) throw new Error("That file couldn't be opened as a picture.");
-  const res = await fetch("/api/read-page", { method: "POST", body: blob, headers: { "content-type": "image/jpeg" }, credentials: "same-origin" });
+  // Label it with the type the browser really made (some phones can't make JPEG).
+  const res = await fetch("/api/read-page", { method: "POST", body: blob, headers: { "content-type": blob.type || "image/jpeg" }, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "The AI page reader failed.");
-  return cleanOcr(data.text);
+  return { text: cleanOcr(data.text), page: data.page || null };
 }

@@ -410,20 +410,23 @@ async function viewCapture(bookId) {
     const bar = h("progress", { max: "1", value: "0" });
     photoPanel.replaceChildren(label, bar);
     try {
-      let text = null;
+      let read = null;
       // The AI reader (when the admin turned it on) reads real book photos far better;
       // if it is off, offline or fails, the phone reads the page itself as before.
       const ai = navigator.onLine && await api("GET", "/api/session").then((s) => s.page_reader, () => false);
       if (ai) {
         label.textContent = "Reading the page with AI…";
         bar.removeAttribute("value");
-        try { text = await readPhotoWithAI(file); }
+        try { read = await readPhotoWithAI(file); }
         catch (e) {
           photoPanel.replaceChildren(h("p", { class: "muted small", id: "ai-fallback" }, `${e.message} Reading it on this device instead.`), label, bar);
           bar.value = 0;
         }
       }
-      if (text === null) text = await readPhoto(file, (f, l) => { bar.value = f; label.textContent = l; }, OCR_LANGS[language] || "eng");
+      if (read === null) read = await readPhoto(file, (f, l) => { bar.value = f; label.textContent = l; }, OCR_LANGS[language] || "eng");
+      const text = read.text;
+      // The photo shows which page they are on: fill it in, so they needn't type it.
+      if (read.page) page.value = read.page;
       if (text.replace(/[^\p{L}]/gu, "").length < 3) throw new Error("No text found in that photo. Try again closer to the page, in good light.");
       pageText = text;
       saveDraft();
