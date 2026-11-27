@@ -66,7 +66,7 @@ def test_book_language_can_be_changed_later(ui: Page, server):
 
 def test_hindi_page_text_functions(ui: Page):
     r = ui.evaluate("""async () => {
-        const m = await import('/static/pagetext.js?v=0.1.9');
+        const m = await import('/static/pagetext.js?v=0.1.9.1');
         return {
           split: m.splitSentences('राम घर गया। सीता आई॥ क्या तुम आओगे? हाँ। یہ کتاب ہے۔ کیا یہ؟ ہاں'),
           tokens: m.tokens('“किताबें।” लड़का').map(t => t.word),
