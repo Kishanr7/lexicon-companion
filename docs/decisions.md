@@ -393,7 +393,7 @@ updated whenever a session cookie is accepted, at most every five minutes, so it
 one small write per reader per five minutes rather than one per request. Shown as
 "Last used" with the time.
 
-## 25. A scanned cover gives only the title and author (after v0.1.10)
+## 25. A scanned cover gives only the title and author (v0.1.10.1)
 
 kish: the point of scanning is the title and author; the cover picture should come only
 from the online search, because a phone photo in dim light makes a poor cover. So the

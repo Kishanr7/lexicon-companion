@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.10.1] - 2026-12-03: Covers come from online only
+
 ### Changed
 - **Scanning a cover only reads the title and author.** The book's cover always comes
   from the online search (Google Books, then Open Library); "Use my photo as the cover"
@@ -231,7 +233,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.10.1...HEAD
+[0.1.10.1]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.10...v0.1.10.1
 [0.1.10]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.9.1...v0.1.10
 [0.1.9.1]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.9...v0.1.9.1
 [0.1.9]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.8...v0.1.9
