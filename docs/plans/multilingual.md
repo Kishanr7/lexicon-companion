@@ -1,7 +1,7 @@
 # Plan: Hindi and Urdu books
 
-Status: agreed with kish on 2026-11-24. v0.1.9 (Hindi) built on 2026-11-26; Urdu (v0.1.10)
-next, before Step 2 (v0.2).
+Status: agreed with kish on 2026-11-24. v0.1.9 (Hindi) built on 2026-11-26. v0.1.10 went
+to scanning book covers (2026-12-03), so Urdu is now v0.1.11, still before Step 2 (v0.2).
 
 ## Decisions
 
@@ -38,7 +38,7 @@ next, before Step 2 (v0.2).
    Devanagari's combining vowel signs.
 7. **Export** gains a `language` column.
 
-### v0.1.10: Urdu
+### v0.1.11: Urdu
 
 1. Language `ur`; words matched after removing the optional short-vowel marks
    (zabar, zer, pesh, tashdeed…) and unifying letter variants (ي/ی, ك/ک, ه/ہ).

@@ -216,3 +216,36 @@ def test_reading_a_page_does_not_block_the_server(tmp_path, monkeypatch):
     c = TestClient(create_app(Store(tmp_path / "s.sqlite"), f"fixture:{FIXTURE_DICT}", page_reader=reader))
     r = c.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"})
     assert r.status_code == 200 and on_loop == [False]
+
+
+# -- reading a book cover (v0.1.10) ---------------------------------------------------------
+
+@pytest.mark.parametrize("reply, found", [
+    ("Title: The God of Small Things\nAuthor: Arundhati Roy", {"title": "The God of Small Things", "author": "Arundhati Roy"}),
+    ("Title: गोदान\nAuthor: प्रेमचंद", {"title": "गोदान", "author": "प्रेमचंद"}),
+    ("Title: **Middlemarch**\nAuthor: none", {"title": "Middlemarch", "author": ""}),
+    ("Title: none", {"title": "", "author": ""}),
+    ("I can't see a cover here.", {"title": "", "author": ""}),
+])
+def test_reader_reads_title_and_author_off_a_cover(tmp_path, reply, found):
+    fake = FakeClient(reply=reply)
+    assert make_reader(tmp_path, fake).read_cover(JPEG) == found
+    (call,) = fake.calls
+    assert call["max_tokens"] <= 200 and call["thinking"] == {"type": "disabled"}  # minimum cost
+    assert "cover" in call["messages"][0]["content"][1]["text"]
+
+
+def test_read_cover_endpoint(api, monkeypatch):
+    monkeypatch.delenv("LEXICON_ANTHROPIC_KEY", raising=False)
+    off = api.post("/api/read-cover", content=JPEG, headers={"content-type": "image/jpeg"})
+    assert off.status_code == 409 and off.json()["reader"] == "off"
+    api.put("/api/reader-settings", json={"anthropic_key": KEY})
+    api.fake.reply = "Title: Middlemarch\nAuthor: George Eliot"
+    r = api.post("/api/read-cover", content=JPEG, headers={"content-type": "image/jpeg"})
+    assert r.json() == {"title": "Middlemarch", "author": "George Eliot"}
+    assert api.get("/api/sources").json() == []  # nothing saved
+    api.fake.error = anthropic.APIConnectionError(request=REQ)
+    bad = api.post("/api/read-cover", content=JPEG, headers={"content-type": "image/jpeg"})
+    assert bad.status_code == 502 and "Couldn't reach" in bad.json()["error"]
+    blurry = api.post("/api/read-cover", content=b"not a picture", headers={"content-type": "image/jpeg"})
+    assert blurry.status_code == 502 and "JPEG, PNG or WebP" in blurry.json()["error"]

@@ -53,6 +53,16 @@ PROMPT = (
 PAGE_LINE = re.compile(r"\s*page\s*[:\-]\s*([^\n]*)\n?", re.I)
 
 
+COVER_PROMPT = (
+    "This is a phone photo of a book's front cover. Reply with exactly two lines: "
+    "\"Title: <the book's title, with any subtitle after a colon>\" and \"Author: <the "
+    "author's name, or none>\". Copy them as printed, in their own script (do not "
+    "translate). Leave out series names, quotes and publisher. If you can't read a "
+    "title, reply \"Title: none\"."
+)
+COVER_LINE = re.compile(r"^\s*(title|author)\s*:\s*(.*)$", re.I | re.M)
+
+
 MEANING_PROMPT = (
     "A reader met the {language} word «{word}» in this sentence of a book:\n\n{sentence}\n\n"
     "Give the English meaning of the word as it is used in this sentence. Reply with one "
@@ -123,6 +133,31 @@ class PageReader:
             digits = re.fullmatch(r"\D{0,3}(\d{1,5})\D{0,3}", m.group(1).strip())
             page = digits.group(1).lstrip("0") or None if digits else None
         return {"text": text, "page": page}
+
+    def read_cover(self, image: bytes) -> dict:
+        """The title and author printed on a book cover: ``{title, author}`` ("" if unread)."""
+        key = self.key()
+        if not key:
+            raise PageReaderError("The AI page reader is off.")
+        if not image or len(image) > MAX_BYTES:
+            raise PageReaderError("That photo is too large to read (at most 5 MB).")
+        media_type = sniff(image)
+        if media_type not in MEDIA_TYPES:
+            raise PageReaderError("Send the photo as a JPEG, PNG or WebP picture.")
+        response = self._create(key, "AI page reader", 200, [
+            {"type": "image", "source": {"type": "base64", "media_type": media_type,
+                                         "data": base64.standard_b64encode(image).decode("ascii")}},
+            {"type": "text", "text": COVER_PROMPT},
+        ])
+        if response.stop_reason == "refusal":
+            raise PageReaderError("The AI page reader declined this photo.")
+        text = "\n".join(b.text for b in response.content if b.type == "text")
+        found = {"title": "", "author": ""}
+        for name, value in COVER_LINE.findall(text):
+            value = " ".join(value.strip().strip('"*').split())
+            if value.lower() not in ("none", "unknown", "n/a", "-"):
+                found[name.lower()] = value[:300]
+        return found
 
     def meaning(self, word: str, sentence: str, language: str) -> dict:
         """The English meaning of ``word`` as used in ``sentence``: one short sense.
