@@ -187,3 +187,39 @@ def test_locked_out_admin_gets_a_reset_link_from_the_server(make, monkeypatch, c
     assert new().post("/api/reset", json={"code": code, "password": "recovered password"}).status_code == 200
     with pytest.raises(SystemExit):
         main(["reset-link", "nobody"])
+
+
+# Bug (kish, 2026-12): "last sign in is not tracked correctly". Sign-ins last a year and
+# last_seen_at was written only when signing in, so a reader who stays signed in and
+# uses the app daily showed the date of their first sign-in for good.
+def test_last_use_is_recorded_while_staying_signed_in(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from lexicon_companion import accounts as acc
+
+    start = datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)
+    clock = {"now": start}
+    monkeypatch.setattr(acc, "_now", lambda: clock["now"])
+    a = acc.Accounts(tmp_path / "accounts.sqlite")
+    user = a.setup("kish", "a long enough password", None, "1.2.3.4")
+    token = a.new_session(user["id"])
+    assert a.list()[0]["last_seen_at"] == "2026-11-01T09:00:00Z"
+
+    clock["now"] = start + timedelta(days=20)
+    assert a.user_for(token)["id"] == user["id"]
+    assert a.list()[0]["last_seen_at"] == "2026-11-21T09:00:00Z"
+
+    # within a few minutes nothing is rewritten; after that it is
+    clock["now"] = start + timedelta(days=20, minutes=2)
+    a.user_for(token)
+    assert a.list()[0]["last_seen_at"] == "2026-11-21T09:00:00Z"
+    clock["now"] = start + timedelta(days=20, minutes=6)
+    a.user_for(token)
+    assert a.list()[0]["last_seen_at"] == "2026-11-21T09:06:00Z"
+
+    # an expired or unknown token records nothing
+    assert a.user_for("not-a-token") is None
+    clock["now"] = start + timedelta(days=400)
+    assert a.user_for(token) is None
+    assert a.list()[0]["last_seen_at"] == "2026-11-21T09:06:00Z"
+

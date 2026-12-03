@@ -60,6 +60,11 @@ function toast(message, ms = 3500) {
   toastTimer = setTimeout(() => (t.hidden = true), ms);
 }
 
+function fmtDateTime(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 function fmtDate(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -1403,7 +1408,7 @@ function peopleSection(me) {
         try { await api("DELETE", `/api/users/${u.id}`); route(); } catch (e) { toast(e.message); }
       });
       list.append(h("li", { class: "card" }, h("strong", {}, u.username), u.is_admin ? h("span", { class: "muted" }, "  admin") : null,
-        h("div", { class: "muted small" }, u.last_seen_at ? `Last signed in ${fmtDate(u.last_seen_at)}` : "Not signed in yet"),
+        h("div", { class: "muted small" }, u.last_seen_at ? `Last used ${fmtDateTime(u.last_seen_at)}` : "Not signed in yet"),
         h("div", { class: "actions" }, reset, remove), out));
     }
   }).catch(() => {});

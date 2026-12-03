@@ -29,6 +29,7 @@ from .store import Conflict, Invalid, NotFound
 
 COOKIE = "lexicon_session"
 SESSION_DAYS = 365
+SEEN_EVERY_MINUTES = 5  # how often a signed-in reader's last use is written
 INVITE_DAYS = 7
 MIN_PASSWORD = 10
 USERNAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,29}$")
@@ -221,10 +222,16 @@ class Accounts:
     def user_for(self, token: str | None) -> dict | None:
         if not token or len(token) > 200:
             return None
+        now = _now()
         with self.connect() as db:
             row = db.execute(
-                "SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?",
-                (_sha(token), _iso(_now()))).fetchone()
+                "SELECT u.id, u.last_seen_at FROM sessions s JOIN users u ON u.id=s.user_id "
+                "WHERE s.token_hash=? AND s.expires_at>?",
+                (_sha(token), _iso(now))).fetchone()
+            # Sign-ins last a year, so recording only new sign-ins left "last signed in"
+            # stuck at the first one. Record use instead, at most every few minutes.
+            if row and (row["last_seen_at"] or "") < _iso(now - timedelta(minutes=SEEN_EVERY_MINUTES)):
+                db.execute("UPDATE users SET last_seen_at=? WHERE id=?", (_iso(now), row["id"]))
         return self.get(row["id"]) if row else None
 
     def end_session(self, token: str | None) -> None:
