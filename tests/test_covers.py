@@ -168,3 +168,100 @@ def test_only_the_admin_sees_cover_settings(tmp_path):
     assert a.get("/api/cover-settings").status_code == 200
     assert b.get("/api/cover-settings").status_code == 404
     assert b.put("/api/cover-settings", json={"google_books_key": "x"}).status_code == 404
+
+
+# -- scanning a cover to add a book (v0.1.10) ----------------------------------------------
+
+def fake_catalogue(google=None, openlibrary=None, fail=False):
+    """Google Books and Open Library search replies; records every request."""
+    seen = []
+
+    def handler(request: httpx.Request):
+        seen.append(request.url)
+        if fail:
+            raise httpx.ConnectError("offline")
+        if "googleapis" in request.url.host:
+            return httpx.Response(200, json={"items": [{"volumeInfo": b} for b in (google or [])]})
+        return httpx.Response(200, json={"docs": openlibrary or []})
+
+    return httpx.Client(transport=httpx.MockTransport(handler)), seen
+
+
+def test_cover_query_drops_ocr_noise():
+    from lexicon_companion.covers import cover_query
+    assert cover_query("THE  GOD of | SMALL ~ things\n— a NOVEL 1997 —\nArundhati Roy  roy") == \
+        "the god of small things novel arundhati roy"
+    assert cover_query("~ | . ,") == ""
+    assert cover_query("गोदान — प्रेमचंद") == "गोदान प्रेमचंद"  # vowel signs stay in the word
+
+
+def test_cover_text_finds_the_real_title_and_author_on_open_library(tmp_path):
+    client, seen = fake_catalogue(openlibrary=[
+        {"title": "A Field Guide to Birds", "author_name": ["Someone Else"]},  # unrelated: dropped
+        {"title": "The God of Small Things", "author_name": ["Arundhati Roy"]},
+        {"title": "The God of Small Things", "author_name": ["Arundhati Roy"]},  # duplicate edition
+    ])
+    covers = Covers(tmp_path, "openlibrary", client)
+    found = covers.lookup("THE GOD OF\nSMALL THINGS\n~ arundhati roy ~")
+    assert found == [{"title": "The God of Small Things", "author": "Arundhati Roy"}]
+    assert seen[0].params["q"] == "the god of small things arundhati roy"  # only the cover's words
+
+
+def test_google_books_is_asked_first_when_the_admin_saved_a_key(tmp_path):
+    client, seen = fake_catalogue(google=[{"title": "Middlemarch", "authors": ["George Eliot"]}],
+                                  openlibrary=[{"title": "Middlemarch", "author_name": ["Wrong"]}])
+    covers = Covers(tmp_path, "openlibrary", client, google_key=lambda: "K")
+    assert covers.lookup("MIDDLEMARCH george eliot") == [{"title": "Middlemarch", "author": "George Eliot"}]
+    assert len(seen) == 1 and "googleapis" in seen[0].host
+
+
+def test_open_library_is_the_fallback_when_google_has_nothing(tmp_path):
+    client, seen = fake_catalogue(google=[], openlibrary=[{"title": "Middlemarch", "author_name": ["George Eliot"]}])
+    covers = Covers(tmp_path, "openlibrary", client, google_key=lambda: "K")
+    assert covers.lookup("Middlemarch")[0]["author"] == "George Eliot"
+    assert len(seen) == 2
+
+
+def test_hindi_cover_finds_the_hindi_title(tmp_path):
+    client, _ = fake_catalogue(openlibrary=[{"title": "गोदान", "author_name": ["प्रेमचंद"]}])
+    assert Covers(tmp_path, "openlibrary", client).lookup("गोदान\nप्रेमचंद") == [{"title": "गोदान", "author": "प्रेमचंद"}]
+
+
+def test_cover_lookup_failures_mean_no_matches(tmp_path):
+    offline, _ = fake_catalogue(fail=True)
+    assert Covers(tmp_path, "openlibrary", offline).lookup("Middlemarch") == []
+    garbage = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"<html>")))
+    assert Covers(tmp_path, "openlibrary", garbage).lookup("Middlemarch") == []
+    nothing, seen = fake_catalogue()
+    assert Covers(tmp_path, "openlibrary", nothing).lookup("~ | .") == [] and seen == []  # blurry photo: nothing asked
+    assert Covers(tmp_path, "off", nothing).lookup("Middlemarch") == [] and seen == []
+
+
+def test_book_lookup_endpoint_fills_nothing_in_by_itself(store, tmp_path):
+    client, _ = fake_catalogue(openlibrary=[{"title": "Middlemarch", "author_name": ["George Eliot"]}])
+    c = TestClient(create_app(store, "off", covers=Covers(tmp_path, "openlibrary", client)))
+    r = c.post("/api/book-lookup", json={"text": "MIDDLEMARCH\nGeorge Eliot"}).json()
+    assert r == {"enabled": True, "matches": [{"title": "Middlemarch", "author": "George Eliot"}]}
+    assert c.get("/api/sources").json() == []  # never saved silently
+    off = TestClient(create_app(store, "off", covers=Covers(tmp_path, "off", client)))
+    assert off.post("/api/book-lookup", json={"text": "Middlemarch"}).json() == {"enabled": False, "matches": []}
+
+
+def test_a_cover_photo_uploaded_while_the_search_runs_is_kept(tmp_path):
+    import threading
+
+    release = threading.Event()
+
+    def slow(request):
+        release.wait(3)
+        if request.url.path == "/search.json":
+            return httpx.Response(200, json={"docs": [{"cover_i": 1}]})
+        return httpx.Response(200, content=JPEG)
+
+    covers = Covers(tmp_path, "openlibrary", httpx.Client(transport=httpx.MockTransport(slow)))
+    done = []
+    covers.fetch_later(7, "Middlemarch", "", done.append)
+    covers.save(7, PNG)  # the reader's own photo arrives first
+    release.set()
+    time.sleep(0.3)
+    assert covers.path(7).read_bytes() == PNG and done == []

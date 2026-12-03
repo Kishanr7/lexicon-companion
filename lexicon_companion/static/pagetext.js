@@ -133,7 +133,7 @@ export async function readPhoto(file, onProgress = () => {}, lang = "eng") {
   }, lang);
   const image = await toCanvas(file).catch(() => { throw new Error("That file couldn't be opened as a picture."); });
   const { data } = await worker.recognize(image);
-  return { text: cleanOcr(data.text), page: pageNumber(data.text) };
+  return { text: cleanOcr(data.text), page: pageNumber(data.text), raw: data.text };
 }
 
 // The printed page number from raw OCR text: a line that is only a number, or a short
@@ -149,14 +149,37 @@ export function pageNumber(raw) {
   return null;
 }
 
+// A photo shrunk to at most maxSide pixels, as a JPEG Blob (or what the browser can make).
+export async function jpegBlob(file, maxSide) {
+  const canvas = await toCanvas(file, maxSide).catch(() => { throw new Error("That file couldn't be opened as a picture."); });
+  const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+  if (!blob) throw new Error("That file couldn't be opened as a picture.");
+  return blob;
+}
+
+// Read the title and author off a book cover with the AI reader. A cover needs far
+// fewer pixels than a page of small print, so it is sent smaller (cheaper).
+export async function readCoverWithAI(file) {
+  const blob = await jpegBlob(file, 1000);
+  const res = await fetch("/api/read-cover", { method: "POST", body: blob, headers: { "content-type": blob.type || "image/jpeg" }, credentials: "same-origin" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "The AI page reader failed.");
+  return { title: data.title || "", author: data.author || "" };
+}
+
+// A first guess at the title from text read off a cover on the device: the first line
+// with a few letters in it (titles are usually the biggest, clearest words).
+export function guessTitle(text) {
+  const lines = (text || "").split("\n").map((l) => l.replace(/[^\p{L}\p{M}\p{N}'’:,.!?&\- ]/gu, " ").replace(/\s+/g, " ").trim());
+  return lines.find((l) => (l.match(/\p{L}/gu) || []).length >= 3) || "";
+}
+
 // Read the page with the server's optional AI reader. The photo is shrunk to the
 // model's working size first (1568 px on the long side, JPEG), which keeps the upload
 // small and the cost per page minimal. Returns { text, page }; throws an Error whose
 // message suits the reader.
 export async function readPhotoWithAI(file) {
-  const canvas = await toCanvas(file, 1568).catch(() => { throw new Error("That file couldn't be opened as a picture."); });
-  const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
-  if (!blob) throw new Error("That file couldn't be opened as a picture.");
+  const blob = await jpegBlob(file, 1568);
   // Label it with the type the browser really made (some phones can't make JPEG).
   const res = await fetch("/api/read-page", { method: "POST", body: blob, headers: { "content-type": blob.type || "image/jpeg" }, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));

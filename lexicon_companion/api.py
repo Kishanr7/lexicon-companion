@@ -30,6 +30,10 @@ from .text import LANGUAGES, clean_text, clean_word, sentence_contains, word_key
 STATIC = Path(__file__).parent / "static"
 
 
+class BookLookupIn(BaseModel):
+    text: str = ""
+
+
 class SourceIn(BaseModel):
     title: str | None = None
     author: str | None = None
@@ -349,6 +353,14 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
         S().set_cover(source_id, "online")
         return {"found": True, "source": S().get_source(source_id)}
 
+    @app.post("/api/book-lookup")
+    def book_lookup(body: BookLookupIn):
+        """Find the real title and author for the text read off a cover. Nothing is saved:
+        the reader checks the filled-in form first."""
+        if not C().enabled:
+            return {"enabled": False, "matches": []}
+        return {"enabled": True, "matches": C().lookup(body.text[:2000])}
+
     @app.get("/api/cover-settings")
     def cover_settings(request: Request):
         if accounts is not None and not request.state.user["is_admin"]:
@@ -399,6 +411,15 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
         except PageReaderError as exc:
             return JSONResponse({"error": str(exc)}, status_code=502)
         return {**read, "model": app.state.page_reader.model}
+
+    @app.post("/api/read-cover")
+    async def read_cover(request: Request):
+        if not app.state.page_reader.enabled:
+            return JSONResponse({"error": "The AI page reader is off.", "reader": "off"}, status_code=409)
+        try:
+            return await run_in_threadpool(app.state.page_reader.read_cover, await request.body())
+        except PageReaderError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=502)
 
     @app.get("/api/sources/{source_id}/cover")
     def get_cover(source_id: int):

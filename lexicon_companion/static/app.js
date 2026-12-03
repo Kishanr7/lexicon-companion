@@ -2,7 +2,7 @@
 // All text from the user or the dictionary goes into the page with textContent (via h()),
 // never innerHTML, so nothing pasted from a book can run as code.
 
-import { findSentences, readPhoto, readPhotoWithAI, splitSentences, tokens } from "./pagetext.js?v=0.1.9.1";
+import { findSentences, guessTitle, jpegBlob, readCoverWithAI, readPhoto, readPhotoWithAI, splitSentences, tokens } from "./pagetext.js?v=0.1.9.1";
 import { takePhoto } from "./camera.js?v=0.1.9.1";
 
 const VERSION = "0.1.9.1"; // fallback only: About shows the server's own version
@@ -815,7 +815,96 @@ async function openBookPicker(current) {
   dlg.showModal();
 }
 
-function bookForm({ title = "", author = "", language = "en", submitLabel, onSave }) {
+// Scan a book's cover to fill in its title and author. Reads the cover with the AI
+// reader when the admin turned it on (else on this device), then looks the words up
+// online for the real title and author. Nothing is saved: the reader checks the form.
+// Returns { el, photo() } where photo() is the cover photo to keep, or null.
+function coverScanner(t, a, l) {
+  const input = h("input", { type: "file", accept: "image/*", id: "cover-input", hidden: true });
+  const btn = h("button", { type: "button", class: "link", id: "scan-cover" }, "📷 Scan the cover");
+  const status = h("div", { id: "cover-scan", role: "status", "aria-live": "polite" });
+  let photo = null;
+  btn.addEventListener("click", async () => {
+    const shot = await takePhoto({ title: "Fit the book's cover in the frame" });
+    if (shot) scan(shot);
+  });
+  input.addEventListener("change", () => {
+    const file = input.files[0];
+    input.value = "";
+    if (file) scan(file);
+  });
+  const fill = (book) => {
+    t.value = book.title || "";
+    a.value = book.author || "";
+    if (/\p{Script=Devanagari}/u.test(t.value) && l.querySelector("option[value=hi]")) l.value = "hi";
+  };
+  async function scan(file) {
+    photo = null;
+    btn.disabled = true;
+    const label = h("p", { class: "muted small" }, "Reading the cover…");
+    status.replaceChildren(label);
+    try {
+      let text = "", read = null;
+      const online = navigator.onLine;
+      const ai = online && await api("GET", "/api/session").then((s) => s.page_reader, () => false);
+      if (ai) {
+        try { read = await readCoverWithAI(file); text = `${read.title}\n${read.author}`; }
+        catch (e) { read = null; label.textContent = `${e.message} Reading it on this device instead…`; }
+      }
+      if (!read) {
+        const r = await readPhoto(file, (f) => { label.textContent = f ? `Reading the cover… ${Math.round(f * 100)}%` : "Getting the text reader ready…"; }, OCR_LANGS[l.value] || "eng");
+        text = r.raw || r.text;
+        read = { title: guessTitle(text), author: "" };
+      }
+      if (!read.title && text.replace(/[^\p{L}]/gu, "").length < 3) throw new Error("No title found in that photo. Try again closer to the cover, in good light, or type the title.");
+      let matches = [], looked = false;
+      if (online) {
+        try {
+          const r = await api("POST", "/api/book-lookup", { text }, { timeout: 20000 });
+          matches = r.matches; looked = r.enabled;
+        } catch { /* offline or slow: keep what was read */ }
+      }
+      photo = file;
+      const keep = h("input", { type: "checkbox", id: "cover-use-photo" });
+      keep.addEventListener("change", () => { photo = keep.checked ? file : null; });
+      if (matches.length) {
+        fill(matches[0]);
+        photo = null;  // the server finds this book's own cover online when it's added
+        const others = matches.slice(1).map((m) => {
+          const b = h("button", { type: "button", class: "chip cover-match" }, m.author ? `${m.title} · ${m.author}` : m.title);
+          b.addEventListener("click", () => { fill(m); t.focus(); });
+          return b;
+        });
+        status.replaceChildren(h("p", { class: "small", id: "cover-found" }, "Found it. Check the title and author, then add the book."),
+          ...(others.length ? [h("p", { class: "muted small" }, "Not this one?"), h("div", { class: "chips" }, ...others)] : []),
+          h("label", { class: "check small" }, keep, " Use my photo as the cover instead"));
+      } else {
+        fill(read);
+        keep.checked = true;
+        const why = !online ? "You're offline, so the book couldn't be looked up."
+          : looked ? "No match found online." : "Looking books up online is turned off on this server.";
+        status.replaceChildren(h("p", { class: "small", id: "cover-no-match" }, `${why} The title is what the photo shows: check it and the author.`),
+          h("label", { class: "check small" }, keep, " Use my photo as the cover"));
+      }
+      t.focus();
+    } catch (e) {
+      status.replaceChildren(h("p", { class: "field-error", id: "cover-scan-error" }, e.message || "Couldn't read that photo."));
+    } finally { btn.disabled = false; }
+  }
+  return { el: h("div", { class: "cover-scanner" }, btn, input, status), photo: () => photo };
+}
+
+// Save the cover photo the reader chose to keep (shrunk; failures only warn).
+async function uploadCoverPhoto(id, file) {
+  if (!file) return;
+  try {
+    const blob = await jpegBlob(file, 1200);
+    const res = await fetch(`/api/sources/${id}/cover`, { method: "PUT", body: blob, credentials: "same-origin" });
+    if (!res.ok) throw new Error();
+  } catch { toast("The book was added, but its cover photo couldn't be saved."); }
+}
+
+function bookForm({ title = "", author = "", language = "en", submitLabel, onSave, scan = false }) {
   const t = h("input", { id: "book-title", name: "title", maxlength: "300", value: title, autocomplete: "off", enterkeyhint: "next" });
   const a = h("input", { id: "book-author", name: "author", maxlength: "300", value: author, autocomplete: "off" });
   const l = h("select", { id: "book-language", name: "language" },
@@ -823,7 +912,8 @@ function bookForm({ title = "", author = "", language = "en", submitLabel, onSav
   const err = h("div", { class: "field-error", role: "alert" });
   const btn = h("button", { type: "submit", class: "primary block" }, submitLabel);
   let busy = false;
-  const form = h("form", { class: "book-form", novalidate: true }, h("label", { for: "book-title" }, "Title"), t,
+  const scanner = scan ? coverScanner(t, a, l) : null;
+  const form = h("form", { class: "book-form", novalidate: true }, ...(scanner ? [scanner.el] : []), h("label", { for: "book-title" }, "Title"), t,
     h("label", { for: "book-author" }, "Author"), a,
     h("label", { for: "book-language" }, "Language of the book"), l,
     h("p", { class: "muted small" }, "Meanings are always in English."), err, btn);
@@ -832,7 +922,7 @@ function bookForm({ title = "", author = "", language = "en", submitLabel, onSav
     if (busy) return;
     if (!t.value.trim()) { err.textContent = "Please enter the title."; t.focus(); return; }
     busy = true; btn.disabled = true;
-    try { await onSave(t.value, a.value, l.value); } catch (ex) { err.textContent = ex.message; } finally { busy = false; btn.disabled = false; }
+    try { await onSave(t.value, a.value, l.value, scanner?.photo()); } catch (ex) { err.textContent = ex.message; } finally { busy = false; btn.disabled = false; }
   });
   return form;
 }
@@ -844,8 +934,10 @@ function firstBookView() {
     h("p", { id: "book-list", class: "muted small" }, "No books yet. Your shelves will fill up as you add them."),
     bookForm({
       submitLabel: "Start reading",
-      onSave: async (title, author, language) => {
+      scan: true,
+      onSave: async (title, author, language, photo) => {
         const b = await createBook(title, author, "reading", language);
+        if (b.title) await uploadCoverPhoto(b.id, photo);  // not over an existing book's cover
         location.hash = `#/books/${b.id}/save`;
       },
     }));
@@ -1157,8 +1249,10 @@ async function viewShelves() {
     const submitLabels = { reading: "Add and start reading", want: "Add to Want to read", finished: "Add to Finished" };
     const form = bookForm({
       submitLabel: submitLabels[shelf],
-      onSave: async (title, author, language) => {
+      scan: true,
+      onSave: async (title, author, language, photo) => {
         const b = await createBook(title, author, shelf, language);
+        if (b.title) await uploadCoverPhoto(b.id, photo);  // not over an existing book's cover
         store(DRAFT_KEY, undefined);
         if (shelf === "reading") location.hash = `#/books/${b.id}/save`;
         else { toast(`Added to ${SHELF_NAMES[shelf]}.`); location.hash = "#/"; route(); }
