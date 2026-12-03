@@ -60,6 +60,7 @@ def test_scanned_cover_fills_in_the_real_title_and_author(ui: Page, server, cove
     expect(ui.locator("#cover-found")).to_be_visible(timeout=OCR_TIMEOUT)
     expect(ui.locator("#book-title")).to_have_value("Middlemarch")
     expect(ui.locator("#book-author")).to_have_value("George Eliot")
+    expect(ui.locator("#cover-use-photo")).to_have_count(0)  # the cover comes from the search only
     assert books(ui) == []  # never saved silently
     ui.fill("#book-author", "George Eliot (Mary Ann Evans)")  # the reader can still correct it
     ui.get_by_role("button", name="Start reading").click()
@@ -68,16 +69,18 @@ def test_scanned_cover_fills_in_the_real_title_and_author(ui: Page, server, cove
     assert book["author"] == "George Eliot (Mary Ann Evans)" and book["cover"] != "upload"
 
 
-def test_no_match_keeps_what_the_photo_shows_and_its_photo_as_cover(ui: Page, server, cover_photo, tmp_path):
+def test_no_match_keeps_what_the_photo_shows_but_never_its_photo(ui: Page, server, cover_photo, tmp_path):
+    # kish: a photo taken in dim light makes a poor cover, so the cover only ever comes
+    # from the online search; the scan gives the title and author.
     catalogue(server, tmp_path, [{"title": "A Field Guide to Birds", "author_name": ["Someone"]}])
     ui.set_input_files("#cover-input", str(cover_photo))
     expect(ui.locator("#cover-no-match")).to_contain_text("No match found online", timeout=OCR_TIMEOUT)
     expect(ui.locator("#book-title")).to_have_value("MIDDLEMARCH")
-    expect(ui.locator("#cover-use-photo")).to_be_checked()
+    expect(ui.locator("#cover-use-photo")).to_have_count(0)
     ui.get_by_role("button", name="Start reading").click()
     expect(ui.locator("#current-book")).to_have_text("MIDDLEMARCH")
     (book,) = books(ui)
-    assert book["cover"] == "upload"
+    assert book["cover"] != "upload"
 
 
 def test_a_photo_with_no_text_says_so(ui: Page, server, blank_photo, tmp_path):

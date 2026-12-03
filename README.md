@@ -37,7 +37,7 @@ What makes it different:
   looked up: the sentence is filled in for you. The text is read on your phone itself;
   the photo never leaves it.
 - **Add a book by scanning its cover:** the title and author are filled in from the
-  cover for you to check.
+  cover for you to check, and the cover itself is fetched online.
 - **Hindi books too.** Give a book its language (English or Hindi) and save Hindi words
   the same way, with English meanings. Devanagari typed, pasted from an e-book or read
   from a photo matches as one word (nukta letters, hidden joiners, dandas), and other

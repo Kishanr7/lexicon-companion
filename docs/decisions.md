@@ -392,3 +392,11 @@ Sessions last a year, so a sign-in timestamp says almost nothing. `last_seen_at`
 updated whenever a session cookie is accepted, at most every five minutes, so it costs
 one small write per reader per five minutes rather than one per request. Shown as
 "Last used" with the time.
+
+## 25. A scanned cover gives only the title and author (after v0.1.10)
+
+kish: the point of scanning is the title and author; the cover picture should come only
+from the online search, because a phone photo in dim light makes a poor cover. So the
+"Use my photo as the cover" option from v0.1.10 is removed. With no online match the
+book gets the drawn cover (and the background search still tries the title and author);
+photographing a cover on purpose stays available on the book's page.

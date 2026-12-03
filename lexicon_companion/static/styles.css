@@ -314,6 +314,5 @@ body:has(.account-screen) .tabs { display: none; }
 /* Scan the cover (add a book) */
 .cover-scanner { margin-bottom: 8px; }
 .cover-scanner #cover-scan:empty { display: none; }
-.cover-scanner .check { display: flex; gap: 8px; align-items: center; font-weight: 400; margin-top: 6px; }
 .cover-scanner .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .cover-scanner .chip { min-height: 40px; padding: 6px 12px; border-radius: 999px; font-size: 0.9rem; text-align: left; }

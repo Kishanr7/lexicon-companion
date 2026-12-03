@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Scanning a cover only reads the title and author.** The book's cover always comes
+  from the online search (Google Books, then Open Library); "Use my photo as the cover"
+  is gone, since a phone photo taken in dim light makes a poor cover. You can still
+  photograph a cover yourself from the book's page.
+
 ## [0.1.10] - 2026-12-03: Scan a book's cover
 
 ### Added
