@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-03: Scan a book's cover
+
+### Added
+- **Scan the cover to add a book.** "Scan the cover" in the add-book form opens the
+  camera; the title and author are read off the cover and looked up on Google Books (if
+  the admin added a key) or Open Library, so the form is filled with the book's real
+  title and author. Check or correct them, then add the book: nothing is saved until you
+  do. If the lookup finds another edition, pick it from "Not this one?".
+- With the AI page reader on, the cover is read by Claude (a small photo and a two-line
+  answer, so it costs a fraction of a page); otherwise it is read on the device, in the
+  book's language. A Hindi title switches the book to Hindi.
+- No match, offline, or lookups turned off: the form gets what the photo shows, and
+  "Use my photo as the cover" keeps your photo as the book's cover. A photo with no
+  readable title says so.
+
+### Fixed
+- **"Last signed in" stayed at the first sign-in.** Sign-ins last a year and the date was
+  written only when signing in, so the People list never moved for readers who stay
+  signed in. It now records use (at most every five minutes) and shows "Last used" with
+  the time.
+- A cover photo uploaded right after adding a book is no longer replaced by the cover
+  the server finds online a moment later.
+
 ## [0.1.9.1] - 2026-11-27: Page scans that reach the AI reader
 
 ### Fixed
@@ -202,7 +225,8 @@ All notable changes to this project are documented here. The format follows
 - A word capitalised only because it began the sentence was saved with the capital.
 - Some pronunciations showed a suffix fragment such as `/-ət/`.
 
-[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.9.1...HEAD
+[Unreleased]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.9.1...v0.1.10
 [0.1.9.1]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.9...v0.1.9.1
 [0.1.9]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/Kishanr7/lexicon-companion/compare/v0.1.7...v0.1.8

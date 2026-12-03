@@ -36,6 +36,8 @@ What makes it different:
 - **Or scan the page** with the camera, right inside the app, and tap the word you
   looked up: the sentence is filled in for you. The text is read on your phone itself;
   the photo never leaves it.
+- **Add a book by scanning its cover:** the title and author are filled in from the
+  cover for you to check.
 - **Hindi books too.** Give a book its language (English or Hindi) and save Hindi words
   the same way, with English meanings. Devanagari typed, pasted from an e-book or read
   from a photo matches as one word (nukta letters, hidden joiners, dandas), and other
@@ -165,8 +167,9 @@ Later steps (feedback on your sentences, conversation practice) will use the sam
 - Fonts are bundled too, so no font service sees your visits.
 - Book covers are looked up by **your server**, sending only the book's title and
   author: on Google Books if you've added a free API key under More → Book covers (best
-  coverage), then on Open Library (the Internet Archive's free catalogue). Your phone
-  never contacts either. `LEXICON_COVERS=off` turns this off.
+  coverage), then on Open Library (the Internet Archive's free catalogue). Scanning a
+  cover sends only the words read off it, the same way. Your phone never contacts
+  either. `LEXICON_COVERS=off` turns this off.
 - No accounts, no analytics, no telemetry.
 - Back up by copying `data/lexicon.sqlite`, or use **More → Download JSON**.
 

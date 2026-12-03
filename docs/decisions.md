@@ -357,3 +357,38 @@ CLAUDE.md §1 says so. Agreed with kish on 2026-11-24.
   loaded only when a Hindi book's photo is read. **Noto Sans Devanagari** comes from
   Fontsource's Devanagari subset (about 50 KB a weight) with a `unicode-range`, so English
   readers never download it.
+
+## 23. Scanning a cover fills the form; the reader saves (v0.1.10)
+
+Requested by kish: add a book by photographing its cover.
+
+- **Read, then look up, then let the reader check.** The cover is read (AI reader when the
+  admin turned it on, else Tesseract in the book's language), its words are searched on
+  Google Books (with the admin's key) then Open Library, and the best match fills the
+  title and author fields. Product rule: nothing is saved silently, so the reader always
+  taps the button themselves, and other matches are one tap away.
+- **A match must share at least half its title words with the cover text.** Catalogue
+  search on noisy OCR returns something for almost anything; without this check a blurry
+  photo would fill the form with an unrelated book. Words are split by Unicode category
+  so Devanagari titles compare correctly.
+- **The AI reads only the title and author**, not a transcription: a 1000 px photo and a
+  two-line answer (max 200 output tokens), same model and settings as the page reader.
+  Cheaper, and catalogue lookups work better on a clean title than on every word on a
+  cover.
+- **The cover image comes from the existing cover search.** Once the book is added with
+  its real title and author, the server's background search (decision on covers) finds
+  the cover as for any book. When there's no match, the reader's own photo is offered as
+  the cover (ticked by default) and uploaded after the book is created; the background
+  search now never replaces a photo that is already there.
+- **Two endpoints, no new state:** `POST /api/read-cover` (image in, `{title, author}`
+  out; 409 when the AI reader is off) and `POST /api/book-lookup` (`{text}` in, matches
+  out; `enabled: false` when `LEXICON_COVERS=off`).
+- **Version:** shipped as v0.1.10 at kish's request; Urdu, planned as v0.1.10, moves to
+  v0.1.11 (see `docs/plans/multilingual.md`).
+
+## 24. "Last signed in" records use, throttled (v0.1.10)
+
+Sessions last a year, so a sign-in timestamp says almost nothing. `last_seen_at` is now
+updated whenever a session cookie is accepted, at most every five minutes, so it costs
+one small write per reader per five minutes rather than one per request. Shown as
+"Last used" with the time.

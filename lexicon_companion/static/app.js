@@ -2,10 +2,10 @@
 // All text from the user or the dictionary goes into the page with textContent (via h()),
 // never innerHTML, so nothing pasted from a book can run as code.
 
-import { findSentences, guessTitle, jpegBlob, readCoverWithAI, readPhoto, readPhotoWithAI, splitSentences, tokens } from "./pagetext.js?v=0.1.9.1";
-import { takePhoto } from "./camera.js?v=0.1.9.1";
+import { findSentences, guessTitle, jpegBlob, readCoverWithAI, readPhoto, readPhotoWithAI, splitSentences, tokens } from "./pagetext.js?v=0.1.10";
+import { takePhoto } from "./camera.js?v=0.1.10";
 
-const VERSION = "0.1.9.1"; // fallback only: About shows the server's own version
+const VERSION = "0.1.10"; // fallback only: About shows the server's own version
 const OUTBOX_KEY = "lc.outbox.v1";
 const DRAFT_KEY = "lc.draft.v1";
 
