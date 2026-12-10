@@ -63,6 +63,6 @@ def test_json_backup_contains_everything(client, book):
     r = client.get("/api/export.json")
     assert "attachment" in r.headers["content-disposition"]
     data = json.loads(r.content.decode("utf-8"))
-    assert data["schema_version"] == 3
+    assert data["schema_version"] == 4
     assert len(data["encounters"]) == 4 and len(data["words"]) == 4 and len(data["sources"]) == 1
     assert "日本語" in r.content.decode("utf-8")  # not escaped: readable by people

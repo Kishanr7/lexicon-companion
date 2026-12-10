@@ -7,11 +7,12 @@ without rewriting what is stored. See docs/decisions.md for the data model.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
@@ -104,6 +105,22 @@ MIGRATIONS: list[str] = [
     DROP TABLE words;
     ALTER TABLE words_new RENAME TO words;
     CREATE INDEX words_fold_key ON words(language, fold_key);
+    """,
+    # 4: existing words start due for their first recall.
+    """
+    ALTER TABLE words ADD COLUMN review_due TEXT;
+    ALTER TABLE words ADD COLUMN review_stage INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE words ADD COLUMN review_revision INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE guesses (
+        id INTEGER PRIMARY KEY, client_id TEXT NOT NULL UNIQUE,
+        word_id INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
+        encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
+        mode TEXT NOT NULL CHECK (mode IN ('meaning','cloze','re-encounter')),
+        guess TEXT NOT NULL, correct INTEGER, self_grade INTEGER,
+        revision INTEGER NOT NULL, context TEXT NOT NULL, review_due TEXT, created_at TEXT NOT NULL
+    );
+    CREATE INDEX guesses_encounter ON guesses(encounter_id);
+    CREATE INDEX words_review_due ON words(review_due);
     """,
 ]
 
@@ -530,9 +547,99 @@ class Store:
                 "UPDATE encounters SET word_id=?, surface_form=CASE WHEN surface_form='' THEN ? ELSE surface_form END WHERE word_id=?",
                 (into_id, src["headword"], word_id),
             )
+            db.execute("UPDATE guesses SET word_id=? WHERE word_id=?", (into_id, word_id))
             db.execute("DELETE FROM words WHERE id=?", (word_id,))
             db.execute("UPDATE words SET updated_at=? WHERE id=?", (now(), into_id))
         return self.get_word(into_id)
+
+    def review_cards(self, today: date) -> list[dict]:
+        with self.connect() as db:
+            db.execute("BEGIN")
+            rows = db.execute(
+                """SELECT e.id FROM words w JOIN encounters e ON e.id=(
+                       SELECT ex.id FROM encounters ex WHERE ex.word_id=w.id
+                       ORDER BY (ex.sense_id IS NOT NULL) DESC, ex.id DESC LIMIT 1)
+                   WHERE w.review_due IS NULL OR w.review_due<=?
+                   ORDER BY (w.review_due IS NULL), w.review_due, w.id LIMIT 10""",
+                (today.isoformat(),),
+            ).fetchall()
+            return [self._review_card(db, row["id"]) for row in rows]
+
+    def _review_card(self, db, encounter_id: int) -> dict:
+        row = db.execute(
+            """SELECT w.id, w.headword, w.language, w.review_revision, e.id AS encounter_id,
+                      e.surface_form, e.sentence, e.page, src.title, s.definition, e.created_at
+               FROM encounters e JOIN words w ON e.word_id=w.id JOIN sources src ON src.id=e.source_id
+               LEFT JOIN senses s ON e.sense_id=s.id WHERE e.id=?""", (encounter_id,)
+        ).fetchone()
+        if not row:
+            raise NotFound("This encounter was deleted.")
+        card = dict(row)
+        content = {k: v for k, v in card.items() if k != "review_revision"}
+        card["context"] = hashlib.sha256(json.dumps(content).encode()).hexdigest()
+        return card
+
+    def review_card(self, encounter_id: int) -> dict:
+        with self.connect() as db:
+            return self._review_card(db, encounter_id)
+
+    def record_guess(self, word_id, encounter_id, mode, guess, unknown, client_id, revision, context):
+        guess = self._text(guess, "guess", MAX_SENTENCE, required=not unknown)
+        if unknown and guess:
+            raise Invalid("Choose a guess or I don't know.")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute("SELECT * FROM guesses WHERE client_id=?", (client_id,)).fetchone()
+            if old:
+                if (old["encounter_id"], old["mode"], old["guess"], old["word_id"], old["context"], old["revision"]) != (
+                    encounter_id, mode, guess, word_id, context, revision
+                ):
+                    raise Conflict("This guess was already recorded with different details.")
+                return {"correct": old["correct"]}
+            card = self._review_card(db, encounter_id)
+            if (card["id"], card["review_revision"], card["context"]) != (word_id, revision, context):
+                raise Conflict("This review has changed. Reload the word.")
+            correct = None
+            if mode == "cloze":
+                lang = card["language"]
+                typed = fold_key(guess, lang)
+                forms = [fold_key(form, lang) for form in (card["headword"], card["surface_form"]) if form]
+                correct = bool(typed) and any(typed == form or related(typed, form, lang) for form in forms)
+            db.execute(
+                """INSERT INTO guesses(word_id, encounter_id, mode, guess, correct, client_id, revision, context, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)""", (word_id, encounter_id, mode, guess, correct, client_id, revision, context, now())
+            )
+            return {"correct": correct}
+
+    def grade_review(self, word_id: int, today: date, revision: int, remembered: bool, client_id: str) -> dict:
+        intervals = (1, 3, 7, 14, 30)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            word = self._word_row(db, word_id)
+            guess = db.execute("SELECT * FROM guesses WHERE client_id=? AND word_id=?", (client_id, word_id)).fetchone()
+            if not guess:
+                raise Invalid("Save your guess first.")
+            if guess["revision"] != revision:
+                raise Conflict("This guess belongs to a different review.")
+            if guess["self_grade"] is not None:
+                if guess["self_grade"] != remembered:
+                    raise Conflict("This guess has already been graded.")
+                return {"review_revision": revision + 1, "review_due": guess["review_due"]}
+            if self._review_card(db, guess["encounter_id"])["context"] != guess["context"]:
+                raise Conflict("This encounter changed. Reload the word.")
+            if word["review_revision"] != revision:
+                raise Conflict("This review was already updated. Reload the review set.")
+            if guess["mode"] != "re-encounter" and word["review_due"] and word["review_due"] > today.isoformat():
+                raise Invalid("This word is scheduled for a later day.")
+            stage = min(word["review_stage"] + 1, len(intervals)) if remembered else 0
+            days = intervals[stage - 1] if stage else 0
+            if (date.max - today).days < days:
+                raise Invalid("Review date is out of range.")
+            due = today + timedelta(days=days)
+            db.execute("UPDATE guesses SET self_grade=?, review_due=? WHERE id=?", (remembered, due.isoformat(), guess["id"]))
+            db.execute("UPDATE words SET review_stage=?, review_due=?, review_revision=? WHERE id=?",
+                       (stage, due.isoformat(), revision + 1, word_id))
+            return {"review_revision": revision + 1, "review_due": due.isoformat()}
 
     def delete_word(self, word_id: int) -> dict:
         with self.connect() as db:
@@ -742,7 +849,11 @@ class Store:
                 """SELECT w.headword AS word, e.surface_form AS form_in_text, w.phonetic AS pronunciation,
                           COALESCE(s.part_of_speech,'') AS part_of_speech, COALESCE(s.definition,'') AS meaning,
                           COALESCE(s.origin,'') AS meaning_source, e.sentence, src.title AS book,
-                          src.author AS author, e.page, e.created_at AS saved_at, w.language AS language
+                          src.author AS author, e.page, e.created_at AS saved_at, w.language AS language,
+                          w.review_stage, w.review_revision, w.review_due,
+                          (SELECT json_group_array(json_object('mode', g.mode, 'guess', g.guess,
+                              'self_grade', g.self_grade, 'correct', g.correct, 'created_at', g.created_at))
+                           FROM guesses g WHERE g.encounter_id=e.id) AS guesses
                    FROM encounters e JOIN words w ON w.id=e.word_id JOIN sources src ON src.id=e.source_id
                    LEFT JOIN senses s ON s.id=e.sense_id ORDER BY e.created_at ASC, e.id ASC"""
             ).fetchall()
@@ -751,7 +862,7 @@ class Store:
     def export_all(self) -> dict:
         with self.connect() as db:
             db.execute("BEGIN")  # Keep all exported tables in one read snapshot.
-            dump = {t: [dict(r) for r in db.execute(f"SELECT * FROM {t} ORDER BY id")] for t in ("sources", "words", "senses", "encounters")}
+            dump = {t: [dict(r) for r in db.execute(f"SELECT * FROM {t} ORDER BY id")] for t in ("sources", "words", "senses", "encounters", "guesses")}
             dump["schema_version"] = db.execute("PRAGMA user_version").fetchone()[0]
         return dump
 

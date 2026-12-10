@@ -6,14 +6,15 @@ import csv
 import os
 import io
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from typing import Literal
+from pydantic import BaseModel, Field
 
 from . import __version__
 from .covers import Covers
@@ -85,6 +86,23 @@ class AIMeaningIn(BaseModel):
     word: str | None = None
     sentence: str | None = None
     language: str = "hi"
+
+
+class GuessIn(BaseModel):
+    encounter_id: int
+    client_id: str = Field(min_length=1, max_length=64)
+    context: str
+    revision: int
+    mode: Literal["meaning", "cloze", "re-encounter"]
+    guess: str
+    unknown: bool = False
+
+
+class ReviewIn(BaseModel):
+    client_id: str = Field(min_length=1, max_length=64)
+    day: date
+    revision: int
+    remembered: bool
 
 
 class MergeIn(BaseModel):
@@ -560,6 +578,22 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
 
     # -- words and meanings --------------------------------------------------------------------
 
+    @app.get("/api/review")
+    def review(day: date):
+        return S().review_cards(day)
+
+    @app.get("/api/review/encounters/{encounter_id}")
+    def review_context(encounter_id: int):
+        return S().review_card(encounter_id)
+
+    @app.post("/api/review/{word_id}/guesses")
+    def record_guess(word_id: int, body: GuessIn):
+        return S().record_guess(word_id, **body.model_dump())
+
+    @app.post("/api/review/{word_id}")
+    def grade_review(word_id: int, body: ReviewIn):
+        return S().grade_review(word_id, body.day, body.revision, body.remembered, body.client_id)
+
     @app.get("/api/words")
     def list_words(q: str = "", source_id: int | None = None, sort: str = "recent"):
         return S().list_words(q.strip(), source_id, sort)
@@ -602,7 +636,7 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     def export_csv():
         rows = S().export_rows()
         columns = ["word", "form_in_text", "pronunciation", "part_of_speech", "meaning", "meaning_source",
-                   "sentence", "book", "author", "page", "saved_at", "language"]
+                   "sentence", "book", "author", "page", "saved_at", "review_stage", "review_revision", "review_due", "guesses", "language"]
         buf = io.StringIO()
         writer = csv.writer(buf, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
         writer.writerow(columns)
