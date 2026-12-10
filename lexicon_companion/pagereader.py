@@ -69,7 +69,7 @@ MEANING_PROMPT = (
     "line only: the part of speech in English (noun, verb, adjective, adverb, phrase...), "
     "then \" | \", then the meaning in at most 15 English words. Nothing else."
 )
-LANGUAGE_NAMES = {"hi": "Hindi", "en": "English"}
+LANGUAGE_NAMES = {"hi": "Hindi", "en": "English", "ur": "Urdu"}
 
 
 class PageReaderError(Exception):

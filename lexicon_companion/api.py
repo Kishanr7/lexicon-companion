@@ -8,6 +8,7 @@ import io
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -98,6 +99,10 @@ class GuessIn(BaseModel):
     unknown: bool = False
 
 
+class ReviewPreference(BaseModel):
+    mode: Literal["meaning", "cloze"]
+
+
 class ReviewIn(BaseModel):
     client_id: str = Field(min_length=1, max_length=64)
     day: date
@@ -157,7 +162,7 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     if hindi_dictionary is None:
         hindi_dictionary = "wiktionary" if dictionary == "free" else "off"
     hindi = make_hindi_provider(hindi_dictionary) if isinstance(hindi_dictionary, str) else hindi_dictionary
-    providers = {"en": provider, "hi": hindi}
+    providers = {"en": provider, "hi": hindi, "ur": make_provider("off")}
     app = FastAPI(title="lexicon-companion", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.dictionary = provider
     app.state.accounts = accounts
@@ -215,6 +220,9 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
             user = accounts.user_for(request.cookies.get(COOKIE))
             if not user:
                 return JSONResponse({"error": "Please sign in.", "sign_in": True}, status_code=401)
+            reader = request.headers.get("X-Lexicon-Reader")
+            if reader and unquote(reader) != user["username"]:
+                return JSONResponse({"error": "Sign in as the reader who saved this.", "sign_in": True}, status_code=401)
             request.state.user = user
             st, cv = user_space(user["id"])
             current_store.set(st)
@@ -507,13 +515,21 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
         headword = shown
         if result.status == "ok":
             headword = next((e.headword for e in result.entries if word_key(e.headword) == key), shown)
+        similar = S().similar_words(shown, language=language)
+        if result.matched and word_key(result.matched) != key:
+            matched = S().previous_card(result.matched, language)
+            if matched:
+                similar = [{"id": matched["id"], "headword": matched["headword"]},
+                           *(item for item in similar if item["id"] != matched["id"])]
         return {
             "word": shown,
             "key": key,
             "headword": headword,
             "language": language,
             "existing": S().find_word(shown, language),
-            "similar": S().similar_words(shown, language=language),
+            "previous": S().previous_card(shown, language),
+            "similar": similar,
+            "similar_previous": S().previous_card(similar[0]["headword"], language) if similar else None,
             "dictionary": result.to_dict(),
             "contains_word": sentence_contains(shown, sentence, language) if sentence.strip() else None,
         }
@@ -554,6 +570,7 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
             audio_url=body.audio_url or "",
             client_id=body.client_id,
         )
+        result["review_card"] = S().review_card(result["encounter"]["id"])
         response.status_code = 200 if result["repeated"] else 201
         return result
 
@@ -581,6 +598,18 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     @app.get("/api/review")
     def review(day: date):
         return S().review_cards(day)
+
+    @app.get("/api/review/preference")
+    def get_review_mode():
+        return {"mode": S().review_mode()}
+
+    @app.put("/api/review/preference")
+    def set_review_mode(body: ReviewPreference):
+        return {"mode": S().review_mode(body.mode)}
+
+    @app.get("/api/review/previous")
+    def previous_review(word: str, language: str = "en"):
+        return S().previous_card(word, language)
 
     @app.get("/api/review/encounters/{encounter_id}")
     def review_context(encounter_id: int):

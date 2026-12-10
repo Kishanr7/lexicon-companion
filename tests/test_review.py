@@ -77,3 +77,28 @@ def test_v3_library_upgrades_in_place(tmp_path):
     assert dump["schema_version"] == 4 and dump["guesses"] == []
     assert dump["words"][0]["review_revision"] == 0
     assert dump["encounters"][0]["sentence"] == "An old book."
+
+
+def test_batch_limit_and_schedule_intervals(client, book):
+    for i in range(12):
+        save(client, book["id"], f"term{i}", f"A sentence with term{i}.")
+    day = "2026-12-10"
+    cards = client.get("/api/review", params={"day": day}).json()
+    assert len(cards) == len({card["id"] for card in cards}) == 10
+    word_id = cards[0]["id"]
+    for revision, due in enumerate(("2026-12-11", "2026-12-14", "2026-12-21", "2027-01-04", "2027-02-03")):
+        card = client.get("/api/review", params={"day": day}).json()[0]
+        assert card["id"] == word_id
+        attempt = f"attempt-{revision}"
+        assert submit_guess(client, card, attempt).status_code == 200
+        response = client.post(f"/api/review/{word_id}", json={
+            "client_id": attempt, "revision": revision, "day": day, "remembered": True,
+        })
+        assert response.json()["review_due"] == due
+        day = due
+
+def test_review_mode_saved_by_server(client):
+    assert client.get("/api/review/preference").json() == {"mode": "meaning"}
+    assert client.put("/api/review/preference", json={"mode": "cloze"}).status_code == 200
+    assert client.put("/api/review/preference", json={"mode": "invalid"}).status_code == 422
+    assert client.get("/api/review/preference").json() == {"mode": "cloze"}

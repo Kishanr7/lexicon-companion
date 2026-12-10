@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
-from .text import LANGUAGES, clean_text, clean_word, fold_accents, fold_key, lemma_candidates, related, sentence_contains, word_key
+from .text import recall_forms, LANGUAGES, clean_text, clean_word, fold_accents, fold_key, lemma_candidates, related, sentence_contains, word_key
 
 MIGRATIONS: list[str] = [
     # 1: v0.1 Recognise
@@ -212,7 +212,7 @@ class Store:
     @staticmethod
     def _language(value) -> str:
         if value not in LANGUAGES:
-            raise Invalid("Choose the book's language: English or Hindi.", "language")
+            raise Invalid("Choose the book's language: English, Hindi or Urdu.", "language")
         return value
 
     def list_sources(self, shelf: str | None = None) -> list[dict]:
@@ -552,6 +552,20 @@ class Store:
             db.execute("UPDATE words SET updated_at=? WHERE id=?", (now(), into_id))
         return self.get_word(into_id)
 
+    def review_mode(self, mode: str | None = None) -> str:
+        with self.connect() as db:
+            if mode is not None:
+                db.execute("INSERT INTO settings(key,value) VALUES('review_mode',?) "
+                           "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (mode,))
+            return self._get_setting(db, "review_mode") or "meaning"
+
+    def previous_card(self, term: str, language: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("""SELECT e.id FROM encounters e JOIN words w ON w.id=e.word_id
+                                WHERE w.language=? AND w.key=? ORDER BY e.id DESC LIMIT 1""",
+                             (language, word_key(term))).fetchone()
+            return self._review_card(db, row["id"]) if row else None
+
     def review_cards(self, today: date) -> list[dict]:
         with self.connect() as db:
             db.execute("BEGIN")
@@ -577,6 +591,7 @@ class Store:
         card = dict(row)
         content = {k: v for k, v in card.items() if k != "review_revision"}
         card["context"] = hashlib.sha256(json.dumps(content).encode()).hexdigest()
+        card["accepted"] = recall_forms([card["headword"], card["surface_form"]], card["language"])
         return card
 
     def review_card(self, encounter_id: int) -> dict:
@@ -603,8 +618,7 @@ class Store:
             if mode == "cloze":
                 lang = card["language"]
                 typed = fold_key(guess, lang)
-                forms = [fold_key(form, lang) for form in (card["headword"], card["surface_form"]) if form]
-                correct = bool(typed) and any(typed == form or related(typed, form, lang) for form in forms)
+                correct = typed in card["accepted"]
             db.execute(
                 """INSERT INTO guesses(word_id, encounter_id, mode, guess, correct, client_id, revision, context, created_at)
                    VALUES (?,?,?,?,?,?,?,?,?)""", (word_id, encounter_id, mode, guess, correct, client_id, revision, context, now())

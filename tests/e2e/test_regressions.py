@@ -112,6 +112,9 @@ def test_book_page_counts_sentences_as_sentences(ui: Page, server):
     for sentence in ["He was obdurate.", "Still obdurate."]:
         ui.fill("#word", "obdurate")
         ui.fill("#sentence", sentence)
+        if sentence.startswith("Still"):
+            ui.click("#save")
+            ui.get_by_role("button", name="I don't know").click()
         ui.click("#save")
         expect(ui.locator("#word")).to_have_value("")
     ui.goto(ui.url.split("#")[0] + "#/books/1")

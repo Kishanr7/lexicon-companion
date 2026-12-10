@@ -3,6 +3,7 @@
 // never innerHTML, so nothing pasted from a book can run as code.
 
 import { findSentences, guessTitle, readCoverWithAI, readPhoto, readPhotoWithAI, splitSentences, tokens } from "./pagetext.js?v=0.1.10.1";
+import { createRecall } from "./recall.js?v=0.1.10.1";
 import { takePhoto } from "./camera.js?v=0.1.10.1";
 
 const VERSION = "0.1.10.1"; // fallback only: About shows the server's own version
@@ -91,7 +92,7 @@ function fmtDate(iso) {
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-const LANGUAGES = { en: "English", hi: "Hindi" };
+const LANGUAGES = { en: "English", hi: "Hindi", ur: "Urdu" };
 const OCR_LANGS = { en: "eng", hi: "hin" };
 
 function where(page, title) {
@@ -130,14 +131,14 @@ class OfflineError extends Error {
   constructor() { super("No connection to the app's server."); }
 }
 
-async function api(method, path, body, { timeout = 15000 } = {}) {
+async function api(method, path, body, { timeout = 15000, reader } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   let res;
   try {
     res = await fetch(path, {
       method,
-      headers: body ? { "Content-Type": "application/json" } : {},
+      headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(reader ? { "X-Lexicon-Reader": encodeURIComponent(reader) } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       signal: ctrl.signal,
     });
@@ -196,7 +197,9 @@ async function doFlush() {
     if (item.error) continue; // needs the user's attention
     if ((item.user || null) !== load("lc.user", null)) continue; // someone else's save on this phone
     try {
-      results[item.payload.client_id] = await api("POST", "/api/encounters", item.payload);
+      const k = recall.key();
+      results[item.payload.client_id] = await api("POST", "/api/encounters", item.payload, {reader:item.user});
+      recall.cacheCard(k, results[item.payload.client_id].review_card);
       outbox.remove(item.payload.client_id);
     } catch (e) {
       // Offline, or signed out: keep the save on the phone and try again later.
@@ -205,6 +208,7 @@ async function doFlush() {
       results[item.payload.client_id] = e;
     }
   }
+  await recall.sync();
   updateBanner();
   return results;
 }
@@ -230,7 +234,9 @@ setInterval(() => { if (outbox.mine().some((i) => !i.error)) flushOutbox(); }, 2
 // ---------------------------------------------------------------------------------
 // Router
 
+const recall = createRecall({h, api, uid, load, store, OfflineError, where});
 const routes = [
+  [/^#\/review$/, "review", recall.view],
   [/^#?\/?$/, "books", viewShelves],
   [/^#\/books$/, "books", viewShelves],
   [/^#\/books\/(\d+)$/, "books", viewBook],
@@ -391,6 +397,7 @@ async function viewCapture(bookId) {
   let linkTo = draft.link_to || null; // {id, headword} when "same word as ..." is accepted
   let baseForm = draft.base_form || null; // dictionary's base form, e.g. ameliorate
   let lastLookup = null;
+  let prior = null;
 
   let pageText = draft.page_text || ""; // text read from a photo of the page
   let fromPhoto = !!draft.from_photo; // the sentence was filled in from that text
@@ -403,7 +410,7 @@ async function viewCapture(bookId) {
   const lang = language === "en" ? undefined : language;
   const word = h("input", { id: "word", name: "word", autocomplete: "off", autocapitalize: "none", autocorrect: "off",
     spellcheck: "false", enterkeyhint: "next", maxlength: "100", value: draft.word, lang,
-    placeholder: language === "hi" ? "e.g. ज़िद्दी" : "e.g. obdurate" });
+    dir: language === "ur" ? "rtl" : "auto", placeholder: language === "hi" ? "e.g. ज़िद्दी" : language === "ur" ? "مثلاً کتاب" : "e.g. obdurate" });
   // AI meanings (Hindi books, only when the admin added an Anthropic key).
   let aiOn = false;
   let aiSense = draft.ai_sense || null;
@@ -412,7 +419,7 @@ async function viewCapture(bookId) {
   }
   const page = h("input", { id: "page", name: "page", inputmode: "numeric", autocomplete: "off", enterkeyhint: "next",
     maxlength: "20", value: draft.page });
-  const sentence = h("textarea", { id: "sentence", name: "sentence", maxlength: "2000", enterkeyhint: "done", lang,
+  const sentence = h("textarea", { id: "sentence", name: "sentence", dir: language === "ur" ? "rtl" : "auto", maxlength: "2000", enterkeyhint: "done", lang,
     placeholder: "Type or paste the sentence where you met it" });
   sentence.value = draft.sentence;
   const own = h("textarea", { id: "own-meaning", name: "own", rows: "2", maxlength: "2000",
@@ -456,6 +463,7 @@ async function viewCapture(bookId) {
           bar.value = 0;
         }
       }
+      if (read === null && !OCR_LANGS[language]) throw new Error("For Urdu, type or paste the sentence, or use the optional AI page reader.");
       if (read === null) read = await readPhoto(file, (f, l) => { bar.value = f; label.textContent = l; }, OCR_LANGS[language] || "eng");
       const text = read.text;
       // The photo shows which page they are on: fill it in, so they needn't type it.
@@ -554,6 +562,21 @@ async function viewCapture(bookId) {
     return b;
   }
 
+  function needsGuess(card) {
+    return card && draft.recallAnswer?.context !== card.context;
+  }
+  function showGuess(card) {
+    recent.hidden = true;
+    ownBox.hidden = hint.hidden = true;
+    results.replaceChildren(h("p", {id:"met-before"}, `You've met “${card.headword}” before: ${where(card.page, card.title)}`),
+      recall.encounter(card, draft.guessInput, text => { draft.guessInput = text; saveDraft(); }, attempt => {
+        draft.recallAnswer = {context:card.context, attempt};
+        draft.guessInput = "";
+        saveDraft();
+        renderLookup(lastLookup || {existing:null, similar:[], dictionary:{status:"off"}});
+      }));
+  }
+
   let pressingSave = false;
   let pendingRender = null;
   function renderLookup(r) {
@@ -563,6 +586,10 @@ async function viewCapture(bookId) {
     }
     results.replaceChildren();
     if (!r) return;
+    prior = r.previous || (linkTo && r.similar_previous) || prior;
+    if (needsGuess(prior)) { showGuess(prior); return; }
+    recent.hidden = false;
+    if (prior && draft.recallAnswer) results.append(recall.answer(prior, draft.recallAnswer.attempt));
     const existing = r.existing;
     if (existing) {
       const encs = existing.encounters;
@@ -582,13 +609,30 @@ async function viewCapture(bookId) {
       const sim = r.similar[0];
       const yes = h("button", { type: "button", class: "link", id: "link-similar" },
         linkTo ? `✓ Adding to “${sim.headword}”` : `Yes, add it to “${sim.headword}”`);
-      yes.addEventListener("click", () => {
-        linkTo = linkTo ? null : sim;
+      yes.addEventListener("click", async () => {
+        const term = word.value;
+        const target = linkTo ? null : sim;
+        const previous = target && (r.similar_previous || await recall.previous(target.headword, language));
+        if (term !== word.value) return;
+        linkTo = target;
+        prior = previous;
         renderLookup(lastLookup);
         saveDraft();
       });
       results.append(h("div", { class: "notice", id: "similar" },
         "You saved ", h("a", { href: `#/words/${sim.id}` }, sim.headword), ". Same word in another form? ", yes));
+      if (!linkTo && !draft.distinct) {
+        recent.hidden = ownBox.hidden = hint.hidden = true;
+        const separate = h("button", {type:"button", class:"link"}, "Save as a separate word");
+        separate.onclick = () => {
+          draft.distinct = true;
+          baseForm = "";
+          saveDraft();
+          renderLookup(r);
+        };
+        results.append(separate);
+        return;
+      }
     }
 
     const d = r.dictionary;
@@ -683,9 +727,11 @@ async function viewCapture(bookId) {
         null, { timeout: 9000 });
       if (seq !== lookupSeq) return;
       lastLookup = r;
+      recall.cacheCard(recall.key(), r.previous);
       renderLookup(r);
     } catch (e) {
       if (seq !== lookupSeq) return;
+      if (e instanceof OfflineError) prior = recall.cached(term, language);
       lastLookup = { word: term, key: term.toLowerCase(), existing: null, similar: [], contains_word: null,
         dictionary: { status: "error", entries: [] } };
       renderLookup(lastLookup);
@@ -695,6 +741,8 @@ async function viewCapture(bookId) {
 
   let debounce;
   word.addEventListener("input", () => {
+    draft.distinct = false;
+    lookupSeq++; lastLookup = null; prior = null; draft.recallAnswer = null; draft.guessInput = ""; recent.hidden = true; results.replaceChildren(); ownBox.hidden = true;
     pick = null; linkTo = null; baseForm = null; aiSense = null; error.textContent = "";
     clearTimeout(debounce);
     if (!word.value.trim()) { results.replaceChildren(); lookedUp = ""; }
@@ -733,9 +781,24 @@ async function viewCapture(bookId) {
     error.textContent = "";
     if (!word.value.trim()) { error.textContent = "Please enter the word."; word.focus(); return; }
     if (!sentence.value.trim()) { error.textContent = "Please add the sentence where you met it."; sentence.focus(); return; }
+    if (lastLookup?.similar?.length && !lastLookup.existing && !linkTo && !draft.distinct) {
+      error.textContent = "Choose the saved word or save this as a separate word.";
+      return;
+    }
     busy = true;
     saveBtn.disabled = true;
     saveBtn.textContent = "Saving…";
+    try {
+      const term = word.value.trim();
+      const matched = lastLookup?.word === term && lastLookup?.dictionary?.status !== "error";
+      if (!matched && !prior) prior = await recall.previous(linkTo?.headword || term, language);
+      if (needsGuess(prior) || word.value.trim() !== term) {
+        if (word.value.trim() === term) showGuess(prior);
+        busy=false; saveBtn.disabled=false; updateSaveLabel(); return;
+      }
+    } catch (e) {
+      busy=false; saveBtn.disabled=false; updateSaveLabel(); error.textContent=e.message; return;
+    }
     let sense = null;
     if (pick?.kind === "existing") sense = { sense_id: pick.sense_id };
     else if (pick?.kind === "dict") sense = { ...pick.sense, origin: "dictionary" };
@@ -782,6 +845,7 @@ async function viewCapture(bookId) {
     // Clear the form in place, at once. Rebuilding the screen waited for the network,
     // and anything typed for the next word in the meantime was wiped.
     draft.client_id = uid();
+    draft.distinct=false; prior=null; draft.recallAnswer=null; draft.guessInput=""; recent.hidden=false;
     word.value = ""; sentence.value = ""; own.value = ""; ownPos.value = "";
     pick = null; linkTo = null; baseForm = null; lastLookup = null; lookedUp = ""; fromPhoto = false;
     clearTimeout(debounce);
