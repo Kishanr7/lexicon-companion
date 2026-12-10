@@ -84,13 +84,3 @@ and run `sudo bash /opt/lexicon/app/deploy/update.sh`. Both addresses then work.
 - **Something wrong?** Instance → **Console connection** or SSH with the saved key, then
   `sudo journalctl -u lexicon-update -n 50` and
   `sudo docker compose -f /opt/lexicon/app/deploy/compose.prod.yaml --env-file /opt/lexicon/app/deploy/.env logs`.
-
-## Releasing
-
-Before the first PyPI release, the owner completes these steps.
-
-1. Check that the package name `lexicon-companion` is available on PyPI.
-2. In PyPI account settings under Publishing, add a pending GitHub Trusted Publisher for project `lexicon-companion`, owner `Kishanr7`, repository `lexicon-companion`, workflow `publish.yml`, and environment `pypi`. [PyPI setup guide](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
-3. In GitHub Settings → Environments, create `pypi` and configure `Kishanr7` as a required reviewer. Allow the owner to approve a run they initiated.
-
-For each release, wait for the tests workflow on the main commit to pass, review the draft and publish it. The publish workflow checks the tag, commit, CI and package version, builds and installs the wheel, and verifies its bundled assets. Review the build and approve the pending environment deployment to upload both distributions to PyPI.
