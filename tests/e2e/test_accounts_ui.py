@@ -121,3 +121,44 @@ def test_switching_readers_hides_pending_saves_and_drafts(browsers, multi):
     expect(page.locator("#sync")).to_be_empty()
     assert page.evaluate("JSON.parse(localStorage.getItem('lc.outbox.v1')).length") == 1
     ctx.close()
+
+
+def test_waiting_save_is_private_and_syncs_when_owner_returns(browsers, multi):
+    ctx = browsers("chromium").new_context(service_workers="block")
+    page = ctx.new_page()
+    try:
+        page.goto(multi.url)
+        sign_up(page, "Set up Lexicon", "first", code="code-123")
+        add_first_book(page)
+        page.click("a[data-tab=more]")
+        page.click("#new-invite")
+        link = page.locator("#invite-link input").input_value()
+        page.click("a[data-tab=capture]")
+        # The book request succeeds but the encounter cannot reach the server.
+        page.route("**/api/encounters", lambda route: route.abort())
+        page.fill("#word", "laconic")
+        page.fill("#sentence", "A private laconic reply.")
+        page.click("#save")
+        expect(page.locator("#sync-banner")).to_contain_text("waiting to sync")
+        page.click("a[data-tab=more]")
+        expect(page.locator("#sync")).to_contain_text("A private laconic reply.")
+        page.click("#sign-out")
+        expect(page.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
+        expect(page.locator("#sync-banner")).to_be_hidden()
+
+        page.unroute("**/api/encounters")
+        page.goto(link)
+        sign_up(page, "Join Lexicon", "second")
+        add_first_book(page, title="Another book")
+        expect(page.locator("#recent")).not_to_contain_text("laconic")
+        expect(page.locator("#sync-banner")).to_be_hidden()
+        page.click("a[data-tab=more]")
+        expect(page.locator("#sync")).to_be_empty()
+        assert page.evaluate("JSON.parse(localStorage.getItem('lc.outbox.v1')).length") == 1
+        page.click("#sign-out")
+        sign_up(page, "Sign in", "first")
+        page.click("a[data-tab=words]")
+        expect(page.locator("#word-list")).to_contain_text("laconic")
+        assert page.evaluate("JSON.parse(localStorage.getItem('lc.outbox.v1')).length") == 0
+    finally:
+        ctx.close()

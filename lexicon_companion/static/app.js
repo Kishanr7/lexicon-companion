@@ -1399,7 +1399,12 @@ async function viewBook(id) {
 function signOutButton() {
   const b = h("button", { type: "button", id: "sign-out" }, "Sign out");
   b.addEventListener("click", async () => {
-    try { await api("POST", "/api/logout"); store("lc.user", undefined); route(); } catch (e) { toast(e.message); }
+    try {
+      await api("POST", "/api/logout");
+      store("lc.user", undefined);
+      updateBanner();
+      route();
+    } catch (e) { toast(e.message); }
   });
   return b;
 }
