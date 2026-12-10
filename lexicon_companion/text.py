@@ -28,7 +28,7 @@ _TRANSLATE.update({ord(c): None for c in _INVISIBLE})
 _WS = re.compile(r"\s+")
 
 # Languages a book can be in. Meanings are always in English.
-LANGUAGES = {"en": "English", "hi": "Hindi"}
+LANGUAGES = {"en": "English", "hi": "Hindi", "ur": "Urdu"}
 
 
 def _is_word_char(c: str) -> bool:
@@ -124,11 +124,14 @@ _HINDI_ENDINGS: list[tuple[str, tuple[str, ...]]] = [
 ]
 
 
-def _hindi_lemmas(w: str) -> list[str]:
+_URDU_ENDINGS = [("یں", ("",)), ("وں", ("", "ا")), ("یاں", ("ی",)), ("یوں", ("ی",)), ("ے", ("ا",))]
+
+
+def _suffix_lemmas(w: str, endings) -> list[str]:
     out: list[str] = []
     if not w or " " in w or len(w) < 3:
         return out
-    for ending, bases in _HINDI_ENDINGS:
+    for ending, bases in endings:
         if w.endswith(ending) and len(w) - len(ending) >= 2:
             stem = w[: -len(ending)]
             for b in bases:
@@ -150,7 +153,9 @@ def lemma_candidates(key: str, language: str = "en") -> list[str]:
     harmless. Phrases and very short words get none. Hindi has its own endings.
     """
     if language == "hi":
-        return _hindi_lemmas(key)
+        return _suffix_lemmas(key, _HINDI_ENDINGS)
+    if language == "ur":
+        return _suffix_lemmas(key, _URDU_ENDINGS)
     w = key
     if not w or " " in w or len(w) < 4 or not w.isalpha():
         return []
@@ -196,6 +201,28 @@ def lemma_candidates(key: str, language: str = "en") -> list[str]:
     elif w.endswith("s") and not w.endswith("ss") and not w.endswith("ies"):
         add(w[:-1])
     return out
+
+
+def recall_forms(forms: list[str], language: str) -> list[str]:
+    """Supply the same accepted spellings for grading on the server and offline."""
+    keys = {fold_key(form, language) for form in forms if form}
+    bases = keys | {base for key in keys for base in lemma_candidates(key, language)}
+    candidates = set(bases)
+    for base in bases:
+        if " " in base:
+            continue
+        if language in ("hi", "ur"):
+            endings = _HINDI_ENDINGS if language == "hi" else _URDU_ENDINGS
+            for ending, replacements in endings:
+                for suffix in replacements:
+                    if base.endswith(suffix):
+                        stem = base[:-len(suffix)] if suffix else base
+                        candidates.add(stem + ending)
+        elif base:
+            for stem in {base, base[:-1], base + base[-1]}:
+                candidates.update(stem + suffix for suffix in
+                                  ("s", "es", "ies", "ied", "ed", "ing", "er", "est", "ly", "ily", "ally"))
+    return sorted(k for k in candidates if k in keys or any(related(k, key, language) for key in keys))
 
 
 def related(a_key: str, b_key: str, language: str = "en") -> bool:
