@@ -43,11 +43,34 @@ def test_save_that_server_refuses_is_kept_for_the_user(ui: Page, server):
 def test_app_works_offline_after_first_visit(browser, server):
     ctx = browser.new_context(service_workers="allow")
     page = ctx.new_page()
+    page.goto(server.url + "/api/ping")
+    page.evaluate("Promise.all([caches.open('another-app'), caches.open('lexicon-shell-vold')])")
     page.goto(server.url)
-    page.wait_for_function("navigator.serviceWorker && navigator.serviceWorker.controller !== null || (location.reload(), false)",
-                           timeout=10000)
+    page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=10000)
+    assert page.evaluate("caches.has('another-app')")
+    assert not page.evaluate("caches.has('lexicon-shell-vold')")
     ctx.set_offline(True)
     page.reload()
     expect(page.locator("nav.tabs")).to_be_visible()
     ctx.close()
 
+
+def test_storage_full_keeps_form_offline_and_can_retry_online(ui: Page, server):
+    add_first_book(ui)
+    ui.evaluate("""() => {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+            if (key === "lc.outbox.v1") throw new DOMException("Full", "QuotaExceededError");
+            return write.call(this, key, value);
+        };
+    }""")
+    ui.context.set_offline(True)
+    ui.fill("#word", "laconic")
+    ui.fill("#sentence", "A laconic reply.")
+    ui.click("#save")
+    expect(ui.get_by_text("Keep this form open", exact=False)).to_be_visible()
+    expect(ui.locator("#sentence")).to_have_value("A laconic reply.")
+    ui.context.set_offline(False)
+    ui.click("#save")
+    expect(ui.locator("#word")).to_have_value("")
+    assert server.store.counts()["encounters"] == 1

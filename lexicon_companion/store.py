@@ -222,17 +222,23 @@ class Store:
         language = self._language(language or "en")
         ts = now()
         with self.connect() as db:
-            existing = db.execute(
-                "SELECT id FROM sources WHERE lower(title)=lower(?) AND lower(author)=lower(?)", (title, author)
-            ).fetchone()
-            if existing:
-                raise Conflict("You already have this book.", source_id=existing["id"])
+            db.execute("BEGIN IMMEDIATE")
+            self._check_source_title(db, title, author)
             cur = db.execute(
                 "INSERT INTO sources(kind,title,author,language,shelf,started_at,finished_at,created_at,updated_at)"
                 " VALUES (?,?,?,?,?,?,?,?,?)",
                 (kind, title, author, language, shelf, ts if shelf != "want" else None, ts if shelf == "finished" else None, ts, ts),
             )
             return dict(self._source_row(db, cur.lastrowid))
+
+    @staticmethod
+    def _check_source_title(db, title: str, author: str, source_id: int | None = None) -> None:
+        other = db.execute(
+            "SELECT id FROM sources WHERE lower(title)=lower(?) AND lower(author)=lower(?) AND id IS NOT ?",
+            (title, author, source_id),
+        ).fetchone()
+        if other:
+            raise Conflict("You already have this book.", source_id=other["id"])
 
     def set_cover(self, source_id: int, cover: str) -> None:
         with self.connect() as db:
@@ -254,9 +260,12 @@ class Store:
 
     def update_source(self, source_id: int, title=None, author=None, shelf=None, language=None) -> dict:
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = self._source_row(db, source_id)
             title = self._text(title, "title", MAX_FIELD, required=True) if title is not None else row["title"]
             author = self._text(author, "author", MAX_FIELD) if author is not None else row["author"]
+            if (title, author) != (row["title"], row["author"]):
+                self._check_source_title(db, title, author, source_id)
             ts = now()
             started, finished = row["started_at"], row["finished_at"]
             if shelf is not None and self._shelf(shelf) != row["shelf"]:
@@ -485,6 +494,9 @@ class Store:
                         word_id=other["id"],
                         headword=other["headword"],
                     )
+                if hw != row["headword"]:
+                    db.execute("UPDATE encounters SET surface_form=? WHERE word_id=? AND surface_form=''",
+                               (row["headword"], word_id))
                 fields.update(headword=hw, key=key, fold_key=fold_key(hw, row["language"]))
             if phonetic is not None:
                 fields["phonetic"] = self._text(phonetic, "pronunciation", MAX_FIELD)
@@ -501,7 +513,9 @@ class Store:
             raise Invalid("A word cannot be merged into itself.")
         with self.connect() as db:
             src = self._word_row(db, word_id)
-            self._word_row(db, into_id)
+            target = self._word_row(db, into_id)
+            if src["language"] != target["language"]:
+                raise Invalid("Choose a word in the same language.", "word")
             for sense in db.execute("SELECT * FROM senses WHERE word_id=?", (word_id,)).fetchall():
                 same = db.execute(
                     "SELECT id FROM senses WHERE word_id=? AND definition=? AND part_of_speech=?",
@@ -617,9 +631,10 @@ class Store:
             language = self._source_row(db, source_id)["language"]
             created = False
             if word_id is not None:
-                self._word_row(db, word_id)
+                if self._word_row(db, word_id)["language"] != language:
+                    raise Invalid("Choose a word in the book's language.", "word")
             else:
-                hw = self._text(headword, "word", MAX_WORD, word=True) if headword else surface
+                hw = self._text(headword, "word", MAX_WORD, required=True, word=True) if headword else surface
                 key = word_key(hw)
                 row = db.execute("SELECT id FROM words WHERE language=? AND key=?", (language, key)).fetchone()
                 if row:
@@ -735,6 +750,7 @@ class Store:
 
     def export_all(self) -> dict:
         with self.connect() as db:
+            db.execute("BEGIN")  # Keep all exported tables in one read snapshot.
             dump = {t: [dict(r) for r in db.execute(f"SELECT * FROM {t} ORDER BY id")] for t in ("sources", "words", "senses", "encounters")}
             dump["schema_version"] = db.execute("PRAGMA user_version").fetchone()[0]
         return dump

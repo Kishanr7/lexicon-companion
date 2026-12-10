@@ -36,18 +36,38 @@ function uid() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const readerCacheKeys = [DRAFT_KEY, "lc.current", "lc.books"];
+function cacheKey(key) {
+  if (!readerCacheKeys.includes(key)) return key;
+  const user = load("lc.user", null);
+  return user ? `${key}:user:${user}` : key;
+}
+
 function store(key, value) {
   try {
-    if (value === undefined) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
-  } catch (_) { /* private mode or full: nothing we can do */ }
+    if (value === undefined) localStorage.removeItem(cacheKey(key));
+    else localStorage.setItem(cacheKey(key), JSON.stringify(value));
+    return true;
+  } catch (_) { return false; }
 }
 function load(key, fallback) {
   try {
-    const v = localStorage.getItem(key);
+    const v = localStorage.getItem(cacheKey(key));
     return v ? JSON.parse(v) : fallback;
   } catch (_) {
     return fallback;
+  }
+}
+
+// Adopt unscoped caches from older versions for the reader using this browser.
+if (load("lc.user", null)) {
+  for (const key of readerCacheKeys) {
+    try {
+      const legacy = localStorage.getItem(key);
+      if (legacy === null) continue;
+      if (localStorage.getItem(cacheKey(key)) === null) localStorage.setItem(cacheKey(key), legacy);
+      localStorage.removeItem(key);
+    } catch (_) { /* Storage may be unavailable. */ }
   }
 }
 
@@ -145,11 +165,19 @@ async function api(method, path, body, { timeout = 15000 } = {}) {
 
 const outbox = {
   items() { return load(OUTBOX_KEY, []); },
-  put(items) { store(OUTBOX_KEY, items); updateBanner(); },
+  mine() {
+    const user = load("lc.user", null);
+    return this.items().filter((i) => (i.user || null) === user);
+  },
+  put(items) {
+    const saved = store(OUTBOX_KEY, items);
+    updateBanner();
+    return saved;
+  },
   add(payload) {
     const items = this.items().filter((i) => i.payload.client_id !== payload.client_id);
     items.push({ payload, user: load("lc.user", null), queued_at: new Date().toISOString(), error: null });
-    this.put(items);
+    return this.put(items);
   },
   remove(clientId) { this.put(this.items().filter((i) => i.payload.client_id !== clientId)); },
   markError(clientId, message) {
@@ -184,7 +212,7 @@ async function doFlush() {
 function updateBanner() {
   const b = document.getElementById("sync-banner");
   if (!b) return;
-  const items = outbox.items();
+  const items = outbox.mine();
   const failed = items.filter((i) => i.error).length;
   const waiting = items.length - failed;
   const parts = [];
@@ -197,7 +225,7 @@ function updateBanner() {
 }
 
 window.addEventListener("online", () => flushOutbox().then(() => route()));
-setInterval(() => { if (outbox.items().some((i) => !i.error)) flushOutbox(); }, 20000);
+setInterval(() => { if (outbox.mine().some((i) => !i.error)) flushOutbox(); }, 20000);
 
 // ---------------------------------------------------------------------------------
 // Router
@@ -704,10 +732,24 @@ async function viewCapture(bookId) {
       phonetic: results.dataset.phonetic || "",
       audio_url: results.dataset.audio || "",
     };
-    outbox.add(payload);
-    if (flushing) await flushing; // a sync already running may have started before this save
-    const res = await flushOutbox();
-    const r = res[payload.client_id];
+    let r;
+    if (!outbox.add(payload)) {
+      try {
+        r = await api("POST", "/api/encounters", payload);
+      } catch (e) {
+        busy = false;
+        saveBtn.disabled = false;
+        updateSaveLabel();
+        error.textContent = e instanceof OfflineError
+          ? "This phone couldn't store the save. Keep this form open and retry when connected."
+          : e.message;
+        return;
+      }
+    } else {
+      if (flushing) await flushing; // a sync already running may have started before this save
+      const res = await flushOutbox();
+      r = res[payload.client_id];
+    }
     busy = false;
     saveBtn.disabled = false;
     if (r instanceof Error) {
@@ -760,7 +802,7 @@ async function viewCapture(bookId) {
 }
 
 async function loadRecent(box, sourceId) {
-  const pending = outbox.items().filter((i) => i.payload.source_id === sourceId);
+  const pending = outbox.mine().filter((i) => i.payload.source_id === sourceId);
   let rows = [];
   try { rows = await api("GET", `/api/recent?source_id=${sourceId}&limit=5`); } catch (_) { /* offline */ }
   if (!rows.length && !pending.length) return;
@@ -1537,7 +1579,7 @@ async function viewMore() {
   try { [health, session] = await Promise.all([api("GET", "/api/health"), api("GET", "/api/session")]); } catch (e) {
     if (needsSignIn(e)) throw e;
   }
-  const items = outbox.items();
+  const items = outbox.mine();
   const sync = h("div", { id: "sync" });
   if (items.length) {
     sync.append(h("h2", {}, "Saves on this phone"));
@@ -1568,7 +1610,7 @@ async function viewMore() {
     h("p", { class: "muted" }, "Your words are yours. Download everything at any time."),
     h("div", { class: "actions" },
       h("a", { class: "button", href: "/api/export.csv", download: true, id: "export-csv" }, "Download CSV (spreadsheet)"),
-      h("a", { class: "button", href: "/api/export.json", download: true, id: "export-json" }, "Download JSON (full backup)")),
+      h("a", { class: "button", href: "/api/export.json", download: true, id: "export-json" }, "Download JSON (reading data)")),
     session?.accounts && session.user ? h("div", {}, h("h2", {}, "Your account"), accountSection(session)) : null,
     h("h2", {}, "About"),
     h("p", {}, `lexicon-companion ${health?.version || VERSION}`),

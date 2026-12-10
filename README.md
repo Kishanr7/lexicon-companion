@@ -68,7 +68,7 @@ cd lexicon-companion
 pip install . && lexicon-companion
 ```
 
-Open <http://localhost:8000>. Your data is stored in `./data/lexicon.sqlite`.
+Open <http://localhost:8000>. Create the first admin account there. Accounts live in `./data/accounts.sqlite` and each reader’s library lives in `./data/users/<id>/`.
 
 **With Docker:**
 
@@ -142,8 +142,7 @@ sections (in English), and page photos are read on your phone (English and Hindi
 are bundled).
 
 **AI mode is optional** and switches on only when the admin pastes an Anthropic API key
-under More → Reading page photos (or sets `LEXICON_ANTHROPIC_KEY` on the server). Today it
-does one thing: "Scan the page" sends the photo to Claude, which reads curved, shadowed
+under More → Reading page photos (or sets `LEXICON_ANTHROPIC_KEY` on the server). For page recognition, "Scan the page" sends the photo to Claude, which reads curved, shadowed
 book pages far better than the on-device reader. To keep the cost down it uses Claude
 Haiku 5.5 with no extended thinking, on a photo shrunk to 1568 px: about **$0.0005 a page**
 (roughly 2,000 scans for a dollar). If the AI reader is off, offline or fails, the phone
@@ -154,11 +153,10 @@ Later steps (feedback on your sentences, conversation practice) will use the sam
 
 ## Privacy
 
-- All your words, sentences and books stay in one SQLite file on your machine.
-- The only thing that ever leaves it is **the word you look up**, sent to the free
-  dictionary (Wiktionary for Hindi words), and the pronunciation audio your browser
-  fetches when you tap Listen.
-  No sentence, book or identifier is sent. Set `LEXICON_DICTIONARY=off` to send nothing.
+- Each account has its own SQLite library on your server.
+- Dictionary lookup sends the word to the free dictionary (Wiktionary for Hindi words).
+  Your browser fetches pronunciation audio when you tap Listen.
+  Set `LEXICON_DICTIONARY=off` to disable dictionary requests.
 - Photos of pages are read **on your device** (Tesseract, bundled with the app). The
   photo is never uploaded, not even to your own server; only the sentence you save is.
   **In AI mode** (only if the admin added an Anthropic key) the photo goes through your
@@ -170,8 +168,8 @@ Later steps (feedback on your sentences, conversation practice) will use the sam
   coverage), then on Open Library (the Internet Archive's free catalogue). Scanning a
   cover sends only the words read off it, the same way. Your phone never contacts
   either. `LEXICON_COVERS=off` turns this off.
-- No accounts, no analytics, no telemetry.
-- Back up by copying `data/lexicon.sqlite`, or use **More → Download JSON**.
+- The first account is the admin. Other readers join by invitation.
+- For a full backup, stop the app and copy the entire data directory or Docker data volume, including account records, libraries and covers. **More → Download JSON** exports the signed-in reader’s books, words, meanings and encounters.
 
 ## Roadmap
 

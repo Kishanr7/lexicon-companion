@@ -94,3 +94,29 @@ def test_sign_in_screens_hide_the_tabs(browsers, multi):
     sign_up(page, "Set up Lexicon", "kish", code="code-123")
     add_first_book(page)
     expect(page.locator("nav.tabs")).to_be_visible()
+
+
+def test_switching_readers_hides_pending_saves_and_drafts(browsers, multi):
+    ctx = browsers("chromium").new_context(service_workers="block")
+    page = ctx.new_page()
+    page.goto(multi.url)
+    sign_up(page, "Set up Lexicon", "first", code="code-123")
+    add_first_book(page)
+    page.fill("#sentence", "A private draft.")
+    page.click("a[data-tab=more]")
+    page.click("#new-invite")
+    link = page.locator("#invite-link input").input_value()
+    page.evaluate("""() => localStorage.setItem('lc.outbox.v1', JSON.stringify([{
+        user: 'first', payload: {word: 'private', sentence: 'A private sentence.', source_id: 1},
+        error: 'Needs attention'
+    }]))""")
+    page.click("#sign-out")
+    page.goto(link)
+    sign_up(page, "Join Lexicon", "second")
+    add_first_book(page, title="Another book")
+    expect(page.locator("#sentence")).to_have_value("")
+    expect(page.locator("#sync-banner")).to_be_hidden()
+    page.click("a[data-tab=more]")
+    expect(page.locator("#sync")).to_be_empty()
+    assert page.evaluate("JSON.parse(localStorage.getItem('lc.outbox.v1')).length") == 1
+    ctx.close()

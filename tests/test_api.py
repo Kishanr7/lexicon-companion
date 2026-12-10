@@ -350,6 +350,7 @@ def test_edit_word_and_rename_conflict_offers_merge(client, book):
     assert {e["surface_form"] for e in merged["encounters"]} == {"ameliorated", ""}
     assert client.get(f"/api/words/{a['word']['id']}").status_code == 404
     ok = client.patch(f"/api/words/{b['word']['id']}", json={"headword": "Ameliorate", "phonetic": "/x/"}).json()
+    assert {e["surface_form"] for e in ok["encounters"]} == {"ameliorate", "ameliorated"}
     assert ok["headword"] == "Ameliorate" and ok["phonetic"] == "/x/"
     assert client.post(f"/api/words/{b['word']['id']}/merge", json={"into_word_id": b["word"]["id"]}).status_code == 422
 
@@ -466,3 +467,21 @@ def test_front_end_asset_versions_match_the_release():
     index = (static / "index.html").read_text(encoding="utf-8")
     assert f"/static/icons/icon.svg?v={__version__}" in index
     assert f"/static/icons/apple-touch-icon.png?v={__version__}" in index
+
+def test_rejects_empty_base_form_and_cross_language_links(client, book):
+    english = save(client, book["id"], "bat", "A bat flew.")
+    hindi = client.post("/api/sources", json={"title": "Hindi reader", "language": "hi"}).json()
+    payload = {"source_id": hindi["id"], "word": "bat", "sentence": "bat"}
+    for extra in ({"headword": "!!!"}, {"word_id": english["word"]["id"]}):
+        assert client.post("/api/encounters", json={**payload, **extra}).status_code == 422
+    other = save(client, hindi["id"], "bat", "bat")
+    assert client.post(f"/api/words/{other['word']['id']}/merge",
+                       json={"into_word_id": english["word"]["id"]}).status_code == 422
+    assert len(client.get(f"/api/sources/{hindi['id']}").json()["encounters"]) == 1
+
+def test_rename_book_rejects_duplicate_without_changing_either(client, book):
+    other = client.post("/api/sources", json={"title": "Another book", "author": book["author"]}).json()
+    path = f"/api/sources/{other['id']}"
+    response = client.patch(path, json={"title": book["title"].upper()})
+    assert response.status_code == 409 and response.json()["source_id"] == book["id"]
+    assert client.get(path).json()["title"] == "Another book"
