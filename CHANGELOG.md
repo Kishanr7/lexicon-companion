@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- Daily recall with Meaning and Fill the blank modes, using a reader's original sentence, book, page and chosen meaning. Re-encounters prompt for a guess before showing definitions.
+- Ten-word review sets, immediate repeat practice for misses and a shared spaced schedule for remembered words.
+- Reader-specific review preferences, offline sets, resumable attempts and synchronization with duplicate and conflict checks.
+- Urdu word capture and right-to-left review, alongside English and Hindi. CSV and JSON exports include guesses and review state. Existing libraries upgrade in place.
+
+### Fixed
+
+- Offline storage failures preserve the capture form. Signing out clears the reader's sync banner and preserves their queued saves.
+- Renames preserve the original word form. Duplicate book edits and cross-language word merges are rejected.
+- The Save button stays in place during a tap if a dictionary response arrives.
+
 ## [0.1.10.1] - 2026-12-03: Covers come from online only
 
 ### Changed
