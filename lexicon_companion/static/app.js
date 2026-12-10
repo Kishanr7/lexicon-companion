@@ -554,7 +554,13 @@ async function viewCapture(bookId) {
     return b;
   }
 
+  let pressingSave = false;
+  let pendingRender = null;
   function renderLookup(r) {
+    if (pressingSave) {
+      pendingRender = r;
+      return;
+    }
     results.replaceChildren();
     if (!r) return;
     const existing = r.existing;
@@ -697,8 +703,23 @@ async function viewCapture(bookId) {
   });
   // Tapping Save straight after typing the word must save, not start a lookup: the
   // lookup would push the button down mid-tap and the tap would be lost.
-  let pressingSave = false;
-  saveBtn.addEventListener("pointerdown", () => { pressingSave = true; setTimeout(() => (pressingSave = false), 800); });
+  saveBtn.addEventListener("pointerdown", () => {
+    pressingSave = true;
+    clearTimeout(debounce);
+    function finishPress() {
+      window.removeEventListener("pointerup", finishPress);
+      window.removeEventListener("pointercancel", finishPress);
+      pressingSave = false;
+      const pending = pendingRender;
+      pendingRender = null;
+      // Deliver the click before a late dictionary result can move its target.
+      requestAnimationFrame(() => {
+        if (pending && pending === lastLookup && !busy && word.value.trim()) renderLookup(pending);
+      });
+    }
+    window.addEventListener("pointerup", finishPress);
+    window.addEventListener("pointercancel", finishPress);
+  });
   word.addEventListener("change", () => { if (!pressingSave) doLookup(); });
   word.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); page.focus(); doLookup(); } });
   page.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sentence.focus(); } });
