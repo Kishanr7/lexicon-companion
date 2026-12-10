@@ -111,6 +111,7 @@ def test_switching_readers_hides_pending_saves_and_drafts(browsers, multi):
         error: 'Needs attention'
     }]))""")
     page.click("#sign-out")
+    expect(page.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
     page.goto(link)
     sign_up(page, "Join Lexicon", "second")
     add_first_book(page, title="Another book")
