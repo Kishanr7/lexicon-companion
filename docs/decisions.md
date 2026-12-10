@@ -400,3 +400,12 @@ from the online search, because a phone photo in dim light makes a poor cover. S
 "Use my photo as the cover" option from v0.1.10 is removed. With no online match the
 book gets the drawn cover (and the background search still tries the title and author);
 photographing a cover on purpose stays available on the book's page.
+
+
+## 26. One recall schedule per word (v0.2.0)
+
+Meaning and Fill the blank practice the same word in a saved encounter. Both modes advance the same schedule so switching modes does not double the workload. New words are immediately due. Sets contain up to ten words, with scheduled words first. Successful recalls advance through 1, 3, 7, 14 and 30 days on the reader's calendar. This fixed sequence is predictable, works without AI and needs little stored state. A miss resets the interval and goes to the back of the current set.
+
+Each guess belongs to an encounter and records the mode, text, time and any subsequent self-grade. Saving the guess before reveal lets the reader compare their own answer with the meaning they chose for that sentence. Attempts and schedule state travel with exports.
+
+The installed app caches the deck and writes each guess or grade to a reader-specific local queue before advancing the card. A client identifier makes retries safe. The server compares the schedule revision and encounter content before applying an attempt, so a stale phone cannot grade an edited card or advance a word twice.

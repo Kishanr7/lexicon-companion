@@ -46,7 +46,8 @@ host), then on **an iPhone (Safari)** and **an Android phone (Chrome)**:
       check its cover (real or drawn), photograph a cover from "Manage this book".
 - [ ] **Appearance:** More → switch Paper, Sepia, Night and the fonts and sizes; close and
       reopen the app: your choice is kept.
-- [ ] Save a word you already have: "You've met it before" appears.
+- [ ] Save a word you already have. Enter a guess before the meaning appears, then finish the save.
+- [ ] Open Review, try both modes, miss a word and recall it again. Confirm that the keyboard leaves the guess and grading controls reachable. Download a set, finish offline and reconnect.
 - [ ] Turn on aeroplane mode, save a word: it says it's waiting; turn it off: it syncs.
 - [ ] Add to Home Screen (iPhone: Share → Add to Home Screen; Android: ⋮ → Install
       app). Open it from the icon; it opens full screen with the Lexicon icon.

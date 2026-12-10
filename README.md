@@ -12,13 +12,13 @@ What makes it different:
 
 - **Every word keeps its sentences.** Not just a definition: each time you met it, in
   which book, on which page, and what it meant there.
-- **Guess before you look** (v0.2, next). When you meet a saved word again, the app asks
+- **Guess before you look.** When you meet a saved word again, the app asks
   what you think it means *before* showing the meaning. That one step of trying to
   recall is what makes words stick.
 - **From reading to speaking.** The same words then move on to writing your own
   sentences, saying them aloud, and using them in conversation (see the
   [roadmap](#roadmap)).
-- **Yours.** Runs on your own computer or server. No account, no tracking, export
+- **Yours.** Runs on your own computer or server. Invite your readers, keep separate libraries, and export
   everything at any time. Free; AI features are optional and use your own key.
 
 <p>
@@ -27,7 +27,7 @@ What makes it different:
   <img src="docs/media/save.png" width="240" alt="Saving a word: the word found in a scanned page, the sentence filled in, and the meanings to pick from">
 </p>
 
-## What it does (v0.1)
+## What it does
 
 - **Shelves:** books you're reading, want to read and have finished, with their covers.
   Each book has its own page with every word you saved from it.
@@ -41,7 +41,7 @@ What makes it different:
 - **Hindi books too.** Give a book its language (English or Hindi) and save Hindi words
   the same way, with English meanings. Devanagari typed, pasted from an e-book or read
   from a photo matches as one word (nukta letters, hidden joiners, dandas), and other
-  forms are suggested (*किताबें* → *किताब*, *लड़के* → *लड़का*). Urdu comes next.
+  forms are suggested (*किताबें* → *किताब*, *लड़के* → *लड़का*). For Urdu books, type or paste the word, sentence and English meaning. Urdu review cards support right-to-left text.
 - Choose how it reads: Paper, Sepia or Night page, three fonts, three sizes.
 - See dictionary meanings with part of speech and pronunciation, and tap the one that
   fits your sentence. Not in the dictionary, or no connection? Write your own meaning,
@@ -55,6 +55,16 @@ What makes it different:
 - Export everything as CSV (opens cleanly in Excel, Numbers or Google Sheets) or JSON.
 - Works on a phone browser and installs to the home screen. If the connection drops
   while you save, the word waits on the phone and syncs by itself.
+
+## Daily recall
+
+Open **Review** for up to ten due words. In **Meaning**, read the highlighted word in its original sentence and guess what it meant there. In **Fill the blank**, type the missing word. Choose **Show answer** or **I don't know** to record your attempt and compare it with what you saved. When you capture a familiar word again, the app asks for a guess using its earlier book and page before showing meanings.
+
+Choose **Practice again** to put a missed word at the end of the set. It stays due if you leave. **Remembered** schedules the word after 1, 3, 7, 14, then 30 days. Both modes share that schedule, and you can override a suggested spelling match.
+
+Open Review while connected to cache a set. You can finish it offline or return to an unfinished card after a refresh. Guesses and grades sync when this reader reconnects. If the word changed on another device, Review explains the conflict. CSV and JSON exports include the recorded attempts and schedule.
+
+<img src="docs/media/review.png" width="240" alt="Meaning review on a phone with a word highlighted in the sentence, the original book and page, and a field for the reader's guess">
 
 ## Run it
 
@@ -177,8 +187,8 @@ Each step works on the same words and sentences, and each is a tagged release.
 
 | Step | Ability | What you do | Release |
 |---|---|---|---|
-| 1 | Recognise | Save a word with the exact sentence, book and page | **v0.1 (this)** |
-| 2 | Recall | Guess the meaning before it's revealed on re-encounters; daily spaced reviews | v0.2 |
+| 1 | Recognise | Save a word with the exact sentence, book and page | v0.1 |
+| 2 | Recall | Guess the meaning before it's revealed on re-encounters; daily spaced reviews | **v0.2 (this)** |
 | 3 | Write | Use a word in your own sentence and get feedback | v0.3 |
 | 4 | Speak | Say a sentence aloud; it's transcribed and checked | v0.4 |
 | 5 | Converse | A short daily AI conversation that uses your words | v0.5 |
