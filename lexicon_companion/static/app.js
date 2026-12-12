@@ -729,8 +729,8 @@ async function viewCapture(bookId) {
     lastLookup = null;
     updateSaveLabel();
     try {
-      const r = await api("GET", `/api/lookup?word=${encodeURIComponent(term)}&language=${language}&sentence=${encodeURIComponent(sentence.value.slice(0, 1500))}`,
-        null, { timeout: 9000 });
+      const r = await api("POST", "/api/lookup",
+        { word: term, language, sentence: sentence.value.slice(0, 1500) }, { timeout: 9000 });
       if (seq !== lookupSeq) return;
       lastLookup = r;
       recall.cacheCard(recall.key(), r.previous);

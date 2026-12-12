@@ -32,6 +32,12 @@ from .text import LANGUAGES, clean_text, clean_word, sentence_contains, word_key
 STATIC = Path(__file__).parent / "static"
 
 
+class LookupIn(BaseModel):
+    word: str = ""
+    sentence: str = ""
+    language: str = "en"
+
+
 class BookLookupIn(BaseModel):
     text: str = ""
 
@@ -491,6 +497,10 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
         return {"source": S().set_current_source(body.source_id)}
 
     # -- lookup (the first step of saving a word) ------------------------------------------
+
+    @app.post("/api/lookup")
+    def lookup_sentence(body: LookupIn):
+        return lookup(body.word, body.sentence, body.language)
 
     @app.get("/api/lookup")
     def lookup(word: str = Query(""), sentence: str = Query(""), language: str = Query("en")):
