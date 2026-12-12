@@ -7,6 +7,7 @@ services:
     environment:
       LEXICON_PASSWORD: ${LEXICON_PASSWORD:?Set LEXICON_PASSWORD in deploy/.env}
       LEXICON_DICTIONARY: ${LEXICON_DICTIONARY:-free}
+      LEXICON_AI_DAILY_LIMIT: ${LEXICON_AI_DAILY_LIMIT:-50}
       LEXICON_ANTHROPIC_KEY: ${LEXICON_ANTHROPIC_KEY:-}
     volumes:
       - lexicon-data:/data

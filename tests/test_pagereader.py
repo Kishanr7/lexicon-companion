@@ -178,7 +178,8 @@ def test_read_page_failure_is_reported_not_raised(api):
     assert r.status_code == 502 and "busy" in r.json()["error"]
 
 
-def test_only_the_admin_sets_the_key_but_every_reader_can_scan(tmp_path):
+def test_only_the_admin_sets_the_key_but_every_reader_can_scan(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEXICON_AI_DAILY_LIMIT", "1")
     from lexicon_companion.accounts import Accounts
 
     fake = FakeClient(reply="A page.")
@@ -192,6 +193,8 @@ def test_only_the_admin_sets_the_key_but_every_reader_can_scan(tmp_path):
     assert b.get("/api/reader-settings").status_code == 404
     assert a.put("/api/reader-settings", json={"anthropic_key": KEY}).status_code == 200
     assert b.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).json()["text"] == "A page."
+    assert b.post("/api/read-page", content=JPEG).status_code == 429
+    assert a.post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).status_code == 200
     assert TestClient(app).post("/api/read-page", content=JPEG, headers={"content-type": "image/jpeg"}).status_code == 401
 
 
@@ -249,3 +252,14 @@ def test_read_cover_endpoint(api, monkeypatch):
     assert bad.status_code == 502 and "Couldn't reach" in bad.json()["error"]
     blurry = api.post("/api/read-cover", content=b"not a picture", headers={"content-type": "image/jpeg"})
     assert blurry.status_code == 502 and "JPEG, PNG or WebP" in blurry.json()["error"]
+
+
+def test_upload_and_daily_ai_limits(api, monkeypatch):
+    monkeypatch.setenv("LEXICON_AI_DAILY_LIMIT", "1")
+    api.put("/api/reader-settings", json={"anthropic_key": KEY})
+    headers = {"content-type": "image/jpeg"}
+    for path in ("/api/read-page", "/api/read-cover"):
+        assert api.post(path, content=b"x" * (5 * 1024**2 + 1), headers=headers).status_code == 413
+    assert api.post("/api/read-page", content=JPEG, headers=headers).status_code == 200
+    assert api.post("/api/read-cover", content=JPEG, headers=headers).status_code == 429
+    assert api.post("/api/ai-meaning", json={"word": "river", "sentence": "A river.", "language": "en"}).status_code == 429

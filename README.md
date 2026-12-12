@@ -140,6 +140,7 @@ All optional, in `.env` or as environment variables (see `.env.example`):
 | `LEXICON_DATA_DIR` | `data` | Where the database is kept |
 | `LEXICON_DICTIONARY` | `free` | `free` = Free Dictionary API, `off` = no lookups |
 | `LEXICON_HINDI_DICTIONARY` | `wiktionary` | Meanings for Hindi books; `off` = no lookups |
+| `LEXICON_AI_DAILY_LIMIT` | `50` | AI requests per reader per UTC day, shared by page scans, cover scans and meanings. Failed attempts count. Set to 0 to block requests. |
 | `LEXICON_COVERS` | `openlibrary` | `off` = no cover lookups (covers are drawn from the title) |
 | `LEXICON_PASSWORD` | *(none)* | Setup code for the admin account (set it on any public host) |
 
