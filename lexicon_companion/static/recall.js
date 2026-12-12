@@ -1,7 +1,6 @@
 // The deck and pending changes share one reader-scoped record so a refresh
 // cannot separate a self-grade from its corresponding queue entry.
-export function createRecall({ h, api, uid, load, store, OfflineError, where, pending }) {
-  const reader = () => load("lc.user", null);
+export function createRecall({ h, api, uid, load, store, OfflineError, where, pending, reader }) {
   const key = () => "lc.recall.v1:" + JSON.stringify(reader());
   const state = (k) => load(k, { mode: "meaning", queue: [], notices: [], known: {}, deck: null });
   function write(k, s) {

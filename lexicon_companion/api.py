@@ -221,7 +221,7 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
             if not user:
                 return JSONResponse({"error": "Please sign in.", "sign_in": True}, status_code=401)
             reader = request.headers.get("X-Lexicon-Reader")
-            if reader and unquote(reader) != user["username"]:
+            if reader and unquote(reader) != user["reader_key"]:
                 return JSONResponse({"error": "Sign in as the reader who saved this.", "sign_in": True}, status_code=401)
             request.state.user = user
             st, cv = user_space(user["id"])

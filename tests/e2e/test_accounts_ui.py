@@ -107,7 +107,7 @@ def test_switching_readers_hides_pending_saves_and_drafts(browsers, multi):
     page.click("#new-invite")
     link = page.locator("#invite-link input").input_value()
     page.evaluate("""() => localStorage.setItem('lc.outbox.v1', JSON.stringify([{
-        user: 'first', payload: {word: 'private', sentence: 'A private sentence.', source_id: 1},
+        user: JSON.parse(localStorage.getItem('lc.user')), payload: {word: 'private', sentence: 'A private sentence.', source_id: 1},
         error: 'Needs attention'
     }]))""")
     page.click("#sign-out")
