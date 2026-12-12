@@ -233,7 +233,12 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
             st, cv = user_space(user["id"])
             current_store.set(st)
             current_covers.set(cv)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
 
     # -- accounts -------------------------------------------------------------------------
 

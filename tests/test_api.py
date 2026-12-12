@@ -491,3 +491,10 @@ def test_lookup_sentence_in_body(client):
     result = client.post("/api/lookup", json={"word": "river", "sentence": "A river."})
     assert result.status_code == 200
     assert result.json()["contains_word"] is True
+
+
+def test_browser_security_headers(client):
+    headers = client.get("/").headers
+    assert headers["x-content-type-options"] == "nosniff"
+    assert "frame-ancestors 'none'" in headers["content-security-policy"]
+    assert headers["referrer-policy"] == "no-referrer"
