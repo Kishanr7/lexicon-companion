@@ -128,3 +128,42 @@ def test_review_preferences_and_queued_guesses_are_private(browsers, multi):
         page.click("a[data-tab=review]")
         expect(page.locator("#review-mode")).to_have_value("cloze")
         expect(page.locator("main")).to_contain_text("my private guess")
+
+
+@pytest.mark.parametrize("reviewed", [False, True])
+def test_repeat_capture_offline(browsers, server, reviewed):
+    with browsers("chromium").new_context(service_workers="block") as ctx:
+        page = ctx.new_page()
+        page.goto(server.url)
+        add_first_book(page)
+        ctx.set_offline(not reviewed)
+        page.fill("#word", "river")
+        page.fill("#sentence", "The river flows.")
+        page.click("#save")
+        expect(page.locator("#word")).to_have_value("")
+        if reviewed:
+            page.click("a[data-tab=review]")
+            page.fill("#recall-guess", "meaning")
+            page.get_by_role("button", name="Show answer").click()
+            with page.expect_response(lambda r: r.url.endswith("/api/review/1")):
+                page.get_by_role("button", name="Remembered").click()
+            page.goto(server.url + "/#/save")
+            expect(page.locator("#word")).to_be_visible()
+            ctx.set_offline(True)
+        page.fill("#word", "river")
+        page.fill("#sentence", "A wide river.")
+        page.click("#save")
+        expect(page.locator("#recall-guess")).to_be_visible()
+        expect(page.locator("main")).to_contain_text("The river flows.")
+        page.fill("#recall-guess", "stream")
+        page.get_by_role("button", name="Show answer").click()
+        page.click("#save")
+        expect(page.locator("#word")).to_have_value("")
+        ctx.set_offline(False)
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        page.wait_for_function("""JSON.parse(localStorage.getItem('lc.recall.v1:null')).queue.length === 0
+            && !JSON.parse(localStorage.getItem('lc.outbox.v1')).length""")
+        data = server.store.export_all()
+        assert len(data["encounters"]) == 2
+        assert data["guesses"][-1]["guess"] == "stream"
+        assert data["guesses"][-1]["encounter_id"] == data["encounters"][0]["id"]

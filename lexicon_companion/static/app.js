@@ -175,9 +175,9 @@ const outbox = {
     updateBanner();
     return saved;
   },
-  add(payload) {
+  add(payload, book) {
     const items = this.items().filter((i) => i.payload.client_id !== payload.client_id);
-    items.push({ payload, user: load("lc.user", null), queued_at: new Date().toISOString(), error: null });
+    items.push({ payload, title: book.title, language: book.language || "en", user: load("lc.user", null), queued_at: new Date().toISOString(), error: null });
     return this.put(items);
   },
   remove(clientId) { this.put(this.items().filter((i) => i.payload.client_id !== clientId)); },
@@ -199,7 +199,7 @@ async function doFlush() {
     try {
       const k = recall.key();
       results[item.payload.client_id] = await api("POST", "/api/encounters", item.payload, {reader:item.user});
-      recall.cacheCard(k, results[item.payload.client_id].review_card);
+      recall.cacheCard(k, results[item.payload.client_id].review_card, item.payload.client_id);
       outbox.remove(item.payload.client_id);
     } catch (e) {
       // Offline, or signed out: keep the save on the phone and try again later.
@@ -234,7 +234,7 @@ setInterval(() => { if (outbox.mine().some((i) => !i.error)) flushOutbox(); }, 2
 // ---------------------------------------------------------------------------------
 // Router
 
-const recall = createRecall({h, api, uid, load, store, OfflineError, where});
+const recall = createRecall({h, api, uid, load, store, OfflineError, where, pending: () => outbox.mine()});
 const routes = [
   [/^#\/review$/, "review", recall.view],
   [/^#?\/?$/, "books", viewShelves],
@@ -817,7 +817,7 @@ async function viewCapture(bookId) {
       audio_url: results.dataset.audio || "",
     };
     let r;
-    if (!outbox.add(payload)) {
+    if (!outbox.add(payload, current)) {
       try {
         r = await api("POST", "/api/encounters", payload);
       } catch (e) {
