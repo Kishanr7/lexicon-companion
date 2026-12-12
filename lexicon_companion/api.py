@@ -18,18 +18,24 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .covers import Covers
+from .covers import Covers, MAX_BYTES as COVER_LIMIT
 import contextvars
 import shutil
 import sqlite3
 
 from .accounts import COOKIE, SESSION_DAYS, Accounts
 from .dictionary import Lookup, Provider, lookup_with_inflections, make_hindi_provider, make_provider
-from .pagereader import PageReader, PageReaderError
+from .pagereader import PageReader, PageReaderError, MAX_BYTES as SCAN_LIMIT
 from .store import Conflict, Invalid, NotFound, Store
 from .text import LANGUAGES, clean_text, clean_word, sentence_contains, word_key
 
 STATIC = Path(__file__).parent / "static"
+
+
+class LookupIn(BaseModel):
+    word: str = ""
+    sentence: str = ""
+    language: str = "en"
 
 
 class BookLookupIn(BaseModel):
@@ -221,13 +227,18 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
             if not user:
                 return JSONResponse({"error": "Please sign in.", "sign_in": True}, status_code=401)
             reader = request.headers.get("X-Lexicon-Reader")
-            if reader and unquote(reader) != user["username"]:
+            if reader and unquote(reader) != user["reader_key"]:
                 return JSONResponse({"error": "Sign in as the reader who saved this.", "sign_in": True}, status_code=401)
             request.state.user = user
             st, cv = user_space(user["id"])
             current_store.set(st)
             current_covers.set(cv)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
 
     # -- accounts -------------------------------------------------------------------------
 
@@ -425,15 +436,37 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
             raise Invalid(str(exc), "anthropic_key")
         return {"anthropic_key_set": app.state.page_reader.enabled, "model": app.state.page_reader.model}
 
+    async def image_body(request: Request, limit: int) -> bytes | JSONResponse:
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > limit:
+                return JSONResponse({"error": "Choose an image no larger than 5 MiB."}, status_code=413)
+            data.extend(chunk)
+        return bytes(data)
+
+    def ai_limit():
+        limit = int(os.environ.get("LEXICON_AI_DAILY_LIMIT", "50"))
+        if not S().reserve_ai_call(datetime.now(timezone.utc).date(), limit):
+            return JSONResponse({"error": "Daily AI limit reached. Try again after midnight UTC."}, status_code=429)
+
+    async def scan_body(request: Request):
+        image = await image_body(request, SCAN_LIMIT)
+        if isinstance(image, JSONResponse):
+            return image
+        return await run_in_threadpool(ai_limit) or image
+
     @app.post("/api/read-page")
     async def read_page(request: Request):
         if not app.state.page_reader.enabled:
             return JSONResponse({"error": "The AI page reader is off.", "reader": "off"}, status_code=409)
+        image = await scan_body(request)
+        if isinstance(image, JSONResponse):
+            return image
         media_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
         try:
             # The Claude call takes seconds: run it in a worker thread so the server
             # keeps answering everyone else meanwhile.
-            read = await run_in_threadpool(app.state.page_reader.read_page, await request.body(), media_type)
+            read = await run_in_threadpool(app.state.page_reader.read_page, image, media_type)
         except PageReaderError as exc:
             return JSONResponse({"error": str(exc)}, status_code=502)
         return {**read, "model": app.state.page_reader.model}
@@ -442,8 +475,11 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     async def read_cover(request: Request):
         if not app.state.page_reader.enabled:
             return JSONResponse({"error": "The AI page reader is off.", "reader": "off"}, status_code=409)
+        image = await scan_body(request)
+        if isinstance(image, JSONResponse):
+            return image
         try:
-            return await run_in_threadpool(app.state.page_reader.read_cover, await request.body())
+            return await run_in_threadpool(app.state.page_reader.read_cover, image)
         except PageReaderError as exc:
             return JSONResponse({"error": str(exc)}, status_code=502)
 
@@ -458,8 +494,11 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
     @app.put("/api/sources/{source_id}/cover")
     async def put_cover(source_id: int, request: Request):
         S().get_source(source_id)
+        image = await image_body(request, COVER_LIMIT)
+        if isinstance(image, JSONResponse):
+            return image
         try:
-            C().save(source_id, await request.body())
+            C().save(source_id, image)
         except ValueError as exc:
             raise Invalid(str(exc), "cover")
         S().set_cover(source_id, "upload")
@@ -491,6 +530,10 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
         return {"source": S().set_current_source(body.source_id)}
 
     # -- lookup (the first step of saving a word) ------------------------------------------
+
+    @app.post("/api/lookup")
+    def lookup_sentence(body: LookupIn):
+        return lookup(body.word, body.sentence, body.language)
 
     @app.get("/api/lookup")
     def lookup(word: str = Query(""), sentence: str = Query(""), language: str = Query("en")):
@@ -546,6 +589,8 @@ def create_app(store: Store | None = None, dictionary: Provider | str = "free",
             raise Invalid("Add the sentence first: the meaning depends on it.", "sentence")
         if body.language not in LANGUAGES:
             raise Invalid("Unknown language.", "language")
+        if limited := ai_limit():
+            return limited
         try:
             sense = app.state.page_reader.meaning(word, sentence[:2000], body.language)
         except PageReaderError as exc:

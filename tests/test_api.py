@@ -485,3 +485,16 @@ def test_rename_book_rejects_duplicate_without_changing_either(client, book):
     response = client.patch(path, json={"title": book["title"].upper()})
     assert response.status_code == 409 and response.json()["source_id"] == book["id"]
     assert client.get(path).json()["title"] == "Another book"
+
+
+def test_lookup_sentence_in_body(client):
+    result = client.post("/api/lookup", json={"word": "river", "sentence": "A river."})
+    assert result.status_code == 200
+    assert result.json()["contains_word"] is True
+
+
+def test_browser_security_headers(client):
+    headers = client.get("/").headers
+    assert headers["x-content-type-options"] == "nosniff"
+    assert "frame-ancestors 'none'" in headers["content-security-policy"]
+    assert headers["referrer-policy"] == "no-referrer"

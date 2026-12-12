@@ -79,7 +79,7 @@ def test_upload_replace_and_remove_own_cover(client, book):
 def test_upload_refuses_non_images_and_huge_files(client, book):
     assert client.put(f"/api/sources/{book['id']}/cover", content=b"<svg/>").status_code == 422
     big = JPEG + b"0" * (5 * 1024 * 1024)
-    assert client.put(f"/api/sources/{book['id']}/cover", content=big).status_code == 422
+    assert client.put(f"/api/sources/{book['id']}/cover", content=big).status_code == 413
     assert client.put("/api/sources/999/cover", content=JPEG).status_code == 404
 
 

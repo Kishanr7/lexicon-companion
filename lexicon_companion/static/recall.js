@@ -1,7 +1,6 @@
 // The deck and pending changes share one reader-scoped record so a refresh
 // cannot separate a self-grade from its corresponding queue entry.
-export function createRecall({ h, api, uid, load, store, OfflineError, where }) {
-  const reader = () => load("lc.user", null);
+export function createRecall({ h, api, uid, load, store, OfflineError, where, pending, reader }) {
   const key = () => "lc.recall.v1:" + JSON.stringify(reader());
   const state = (k) => load(k, { mode: "meaning", queue: [], notices: [], known: {}, deck: null });
   function write(k, s) {
@@ -34,11 +33,31 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where }) 
       : s.normalize("NFKD").replace(/\p{M}/gu, "").replace(/ß/g, "ss");
   }
   const lookupKey = (word, lang) => JSON.stringify([lang, normal(word)]);
-  function cacheCard(k, card) {
+  function cached(word, language) {
+    const known = state(key()).known[lookupKey(word, language)];
+    if (known) return known;
+    const item = pending().find(({ payload, language: lang, error }) =>
+      !error && lang === language && normal(payload.word) === normal(word));
+    if (!item) return null;
+    const p = item.payload;
+    return { pendingId: p.client_id, context: "pending:" + p.client_id, language,
+      headword: p.word, sentence: p.sentence, title: item.title, page: p.page,
+      definition: p.sense?.definition };
+  }
+  function cacheCard(k, card, clientId) {
     if (!card || k !== key()) return;
     const s = state(k);
-    s.known[lookupKey(card.headword, card.language)] = card;
-    store(k, s);
+    // Resolve guesses only against the original save, before removing it from the outbox.
+    if (clientId) {
+      s.queue = s.queue.map(x => x.pendingId === clientId ? operation(card, x.attempt) : x);
+    }
+    const index = lookupKey(card.headword, card.language);
+    const old = s.known[index];
+    if (old?.id === card.id && old.review_revision > card.review_revision)
+      card = { ...card, review_revision: old.review_revision };
+    s.known[index] = { ...card, clientId };
+    if (clientId) write(k, s);
+    else store(k, s);
   }
   async function previous(word, language) {
     const k = key();
@@ -48,13 +67,13 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where }) 
       return card;
     } catch (e) {
       if (!(e instanceof OfflineError) && e.status !== 401) throw e;
-      return state(k).known[lookupKey(word, language)] || null;
+      return cached(word, language);
     }
   }
   const syncing = new Map();
   async function drain(k) {
     while (navigator.onLine && key() === k) {
-      const first = state(k).queue[0];
+      const first = state(k).queue.find(x => !x.pendingId);
       if (!first) return;
       try {
         await api(first.method || "POST", first.path, first.body, { reader: reader() });
@@ -63,7 +82,7 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where }) 
         if (![404, 409, 422].includes(e.status)) throw e;
         const s = state(k);
         s.notices.push(first.word + " — " + e.message + (first.guess ? " Your guess: " + first.guess : ""));
-        s.queue = s.queue.filter((x) => x.wordId !== first.wordId);
+        s.queue = s.queue.filter((x) => x.body?.client_id !== first.body.client_id || x.wordId !== first.wordId);
         s.deck = null;
         write(k, s);
         continue;
@@ -206,7 +225,10 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where }) 
     const k = key();
     return guessForm(card, "re-encounter", value, saveInput, (a) => {
       const s = state(k);
-      s.queue.push(operation(card, a));
+      const resolved = card.pendingId && Object.values(s.known).find(c => c.clientId === card.pendingId);
+      s.queue.push(card.pendingId && !resolved
+        ? { pendingId: card.pendingId, attempt: a, id: a.id }
+        : operation(resolved || card, a));
       write(k, s);
       done(a);
       sync(k).catch(() => {});
@@ -283,6 +305,10 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where }) 
           const n = state(k);
           if (n.deck?.attempt?.id !== a.id) return;
           n.queue.push(operation(card, a, remembered));
+          // Advance the local revision atomically with the queued grade, even offline.
+          for (const known of Object.values(n.known)) {
+            if (known.id === card.id) known.review_revision = card.review_revision + 1;
+          }
           n.deck.cards.shift();
           if (!remembered) n.deck.cards.push({ ...card, review_revision: card.review_revision + 1 });
           n.deck.attempt = null;
@@ -395,6 +421,6 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where }) 
     sync,
     key,
     cacheCard,
-    cached: (word, lang) => state(key()).known[lookupKey(word, lang)] || null,
+    cached,
   };
 }

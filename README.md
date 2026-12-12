@@ -140,6 +140,7 @@ All optional, in `.env` or as environment variables (see `.env.example`):
 | `LEXICON_DATA_DIR` | `data` | Where the database is kept |
 | `LEXICON_DICTIONARY` | `free` | `free` = Free Dictionary API, `off` = no lookups |
 | `LEXICON_HINDI_DICTIONARY` | `wiktionary` | Meanings for Hindi books; `off` = no lookups |
+| `LEXICON_AI_DAILY_LIMIT` | `50` | AI requests per reader per UTC day, shared by page scans, cover scans and meanings. Failed attempts count. Set to 0 to block requests. |
 | `LEXICON_COVERS` | `openlibrary` | `off` = no cover lookups (covers are drawn from the title) |
 | `LEXICON_PASSWORD` | *(none)* | Setup code for the admin account (set it on any public host) |
 
@@ -179,6 +180,7 @@ Later steps (feedback on your sentences, conversation practice) will use the sam
   cover sends only the words read off it, the same way. Your phone never contacts
   either. `LEXICON_COVERS=off` turns this off.
 - The first account is the admin. Other readers join by invitation.
+- The production timer saves SQLite snapshots and a matching `lexicon-YYYY-MM-DD-files.zip` under `/data/backups`. The ZIP contains covers and any file-based API keys in plaintext. Keep backups private and encrypted off-server. To restore, stop the app, restore the matching databases to their original locations, and unpack the ZIP into the data directory as the app user. Keep deployment environment secrets separately.
 - For a full backup, stop the app and copy the entire data directory or Docker data volume, including account records, libraries and covers. **More → Download JSON** exports the signed-in reader’s books, words, meanings and encounters.
 
 ## Roadmap

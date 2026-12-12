@@ -37,10 +37,15 @@ function uid() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Keep this tab bound to its reader until it reloads after a change in another tab.
+let activeReader = load("lc.user", null);
+window.addEventListener("storage", e => {
+  if (e.key === "lc.user" && activeReader !== load("lc.user", null)) location.reload();
+});
 const readerCacheKeys = [DRAFT_KEY, "lc.current", "lc.books"];
 function cacheKey(key) {
-  if (!readerCacheKeys.includes(key)) return key;
-  const user = load("lc.user", null);
+  if (key === "lc.user" || !readerCacheKeys.includes(key)) return key;
+  const user = activeReader;
   return user ? `${key}:user:${user}` : key;
 }
 
@@ -61,7 +66,7 @@ function load(key, fallback) {
 }
 
 // Adopt unscoped caches from older versions for the reader using this browser.
-if (load("lc.user", null)) {
+if (activeReader) {
   for (const key of readerCacheKeys) {
     try {
       const legacy = localStorage.getItem(key);
@@ -131,7 +136,7 @@ class OfflineError extends Error {
   constructor() { super("No connection to the app's server."); }
 }
 
-async function api(method, path, body, { timeout = 15000, reader } = {}) {
+async function api(method, path, body, { timeout = 15000, reader = activeReader } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   let res;
@@ -167,7 +172,7 @@ async function api(method, path, body, { timeout = 15000, reader } = {}) {
 const outbox = {
   items() { return load(OUTBOX_KEY, []); },
   mine() {
-    const user = load("lc.user", null);
+    const user = activeReader;
     return this.items().filter((i) => (i.user || null) === user);
   },
   put(items) {
@@ -175,9 +180,9 @@ const outbox = {
     updateBanner();
     return saved;
   },
-  add(payload) {
+  add(payload, book) {
     const items = this.items().filter((i) => i.payload.client_id !== payload.client_id);
-    items.push({ payload, user: load("lc.user", null), queued_at: new Date().toISOString(), error: null });
+    items.push({ payload, title: book.title, language: book.language || "en", user: activeReader, queued_at: new Date().toISOString(), error: null });
     return this.put(items);
   },
   remove(clientId) { this.put(this.items().filter((i) => i.payload.client_id !== clientId)); },
@@ -195,11 +200,11 @@ async function doFlush() {
   const results = {};
   for (const item of outbox.items()) {
     if (item.error) continue; // needs the user's attention
-    if ((item.user || null) !== load("lc.user", null)) continue; // someone else's save on this phone
+    if ((item.user || null) !== activeReader) continue; // someone else's save on this phone
     try {
       const k = recall.key();
       results[item.payload.client_id] = await api("POST", "/api/encounters", item.payload, {reader:item.user});
-      recall.cacheCard(k, results[item.payload.client_id].review_card);
+      recall.cacheCard(k, results[item.payload.client_id].review_card, item.payload.client_id);
       outbox.remove(item.payload.client_id);
     } catch (e) {
       // Offline, or signed out: keep the save on the phone and try again later.
@@ -234,7 +239,7 @@ setInterval(() => { if (outbox.mine().some((i) => !i.error)) flushOutbox(); }, 2
 // ---------------------------------------------------------------------------------
 // Router
 
-const recall = createRecall({h, api, uid, load, store, OfflineError, where});
+const recall = createRecall({h, api, uid, load, store, OfflineError, where, reader: () => activeReader, pending: () => outbox.mine()});
 const routes = [
   [/^#\/review$/, "review", recall.view],
   [/^#?\/?$/, "books", viewShelves],
@@ -321,7 +326,8 @@ async function accountForm(mode, code = null, session = null) {
     const path = { signin: "/api/login", setup: "/api/setup", join: "/api/join", reset: "/api/reset" }[mode];
     try {
       const r = await api("POST", path, { username: user.value, password: pw.value, code: mode === "setup" ? setupCode.value : code });
-      store("lc.user", r.user.username);
+      activeReader = r.user.reader_key;
+      store("lc.user", activeReader);
       await flushOutbox();
       location.hash = "#/";
       route();
@@ -723,8 +729,8 @@ async function viewCapture(bookId) {
     lastLookup = null;
     updateSaveLabel();
     try {
-      const r = await api("GET", `/api/lookup?word=${encodeURIComponent(term)}&language=${language}&sentence=${encodeURIComponent(sentence.value.slice(0, 1500))}`,
-        null, { timeout: 9000 });
+      const r = await api("POST", "/api/lookup",
+        { word: term, language, sentence: sentence.value.slice(0, 1500) }, { timeout: 9000 });
       if (seq !== lookupSeq) return;
       lastLookup = r;
       recall.cacheCard(recall.key(), r.previous);
@@ -817,7 +823,7 @@ async function viewCapture(bookId) {
       audio_url: results.dataset.audio || "",
     };
     let r;
-    if (!outbox.add(payload)) {
+    if (!outbox.add(payload, current)) {
       try {
         r = await api("POST", "/api/encounters", payload);
       } catch (e) {
@@ -1486,6 +1492,7 @@ function signOutButton() {
   b.addEventListener("click", async () => {
     try {
       await api("POST", "/api/logout");
+      activeReader = null;
       store("lc.user", undefined);
       updateBanner();
       route();

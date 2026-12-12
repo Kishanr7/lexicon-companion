@@ -223,3 +223,21 @@ def test_last_use_is_recorded_while_staying_signed_in(tmp_path, monkeypatch):
     assert a.user_for(token) is None
     assert a.list()[0]["last_seen_at"] == "2026-11-21T09:06:00Z"
 
+
+
+def test_recreated_reader_cannot_claim_previous_cache(make):
+    new, accounts, _ = make()
+    admin = new()
+    setup_admin(admin)
+
+    def join():
+        client = new()
+        user = client.post("/api/join", json={"code": invite(admin), "username": "friend", "password": PW}).json()["user"]
+        return client, user
+
+    _, old = join()
+    assert admin.delete(f"/api/users/{old['id']}").status_code == 200
+    client, replacement = join()
+    assert replacement["reader_key"] != old["reader_key"]
+    assert Accounts(accounts.path).get(replacement["id"])["reader_key"] == replacement["reader_key"]
+    assert client.get("/api/sources", headers={"X-Lexicon-Reader": old["reader_key"]}).status_code == 401

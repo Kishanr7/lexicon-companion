@@ -97,6 +97,12 @@ class Accounts:
         self.failures: dict[str, list[float]] = {}
         with self.connect() as db:
             db.executescript(SCHEMA)
+            # Existing installations already have offline queues keyed by username.
+            db.execute("BEGIN IMMEDIATE")
+            if not any(row["name"] == "reader_key" for row in db.execute("PRAGMA table_info(users)")):
+                db.execute("ALTER TABLE users ADD COLUMN reader_key TEXT")
+                db.execute("UPDATE users SET reader_key=username")
+                db.execute("CREATE UNIQUE INDEX users_reader_key ON users(reader_key)")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -148,13 +154,13 @@ class Accounts:
     def _insert(self, db, username: str, password: str, is_admin: bool) -> dict:
         if db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
             raise Conflict("That username is taken.", field="username")
-        uid = db.execute("INSERT INTO users(username,password_hash,is_admin,created_at) VALUES (?,?,?,?)",
-                         (username, hash_password(password), int(is_admin), _iso(_now()))).lastrowid
+        uid = db.execute("INSERT INTO users(username,password_hash,is_admin,created_at,reader_key) VALUES (?,?,?,?,?)",
+                         (username, hash_password(password), int(is_admin), _iso(_now()), "r:" + secrets.token_hex(16))).lastrowid
         return self.get(uid, db)
 
     def get(self, user_id: int, db=None) -> dict:
         def q(d):
-            row = d.execute("SELECT id, username, is_admin, created_at, last_seen_at FROM users WHERE id=?",
+            row = d.execute("SELECT id, username, is_admin, created_at, last_seen_at, reader_key FROM users WHERE id=?",
                             (user_id,)).fetchone()
             if not row:
                 raise NotFound("That account no longer exists.")

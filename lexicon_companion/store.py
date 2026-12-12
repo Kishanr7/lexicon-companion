@@ -353,6 +353,19 @@ class Store:
         row = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
         return row["value"] if row else None
 
+    def reserve_ai_call(self, day: date, limit: int) -> bool:
+        # Each reader has a separate database. Reserve before contacting the provider.
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            saved = self._get_setting(db, "daily_ai_calls") or ""
+            previous, _, count = saved.partition("/")
+            used = int(count) if previous == day.isoformat() else 0
+            if used >= limit:
+                return False
+            db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('daily_ai_calls',?)",
+                       (f"{day.isoformat()}/{used + 1}",))
+            return True
+
     def get_current_source(self) -> dict | None:
         with self.connect() as db:
             value = self._get_setting(db, "current_source_id")
