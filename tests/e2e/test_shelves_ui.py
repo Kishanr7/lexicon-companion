@@ -91,3 +91,24 @@ def test_shelves_fit_a_phone_without_sideways_scroll(ui: Page, server):
     ui.click("a[data-tab=books]")
     expect(ui.locator("[data-shelf=want] .book")).to_have_count(5)
     assert ui.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+
+
+def test_large_text_on_narrow_phone(browsers, server):
+    server.store.create_source("The Dispossessed", author="Ursula K. Le Guin")
+    with browsers("chromium").new_context(viewport={"width": 320, "height": 740},
+                                         reduced_motion="reduce", service_workers="block") as ctx:
+        page = ctx.new_page()
+        page.goto(server.url)
+        page.evaluate("document.documentElement.dataset.size = 'l'")
+        page.locator("#book-list a.book").first.click()
+        expect(page.locator("#book-title-h")).to_have_text("The Dispossessed")
+        page.evaluate("document.fonts.ready")
+        assert page.locator("#book-title-h").evaluate(
+            "el => el.offsetWidth === el.closest('.book-head').clientWidth")
+        assert page.locator(".book-head button").evaluate_all(
+            "els => els.length === 3 && els.every(el => el.offsetHeight >= 44)")
+        page.click("a[data-tab=words]")
+        search = page.get_by_role("searchbox", name="Search your words")
+        expect(search).to_be_visible()
+        assert search.evaluate("el => el.offsetWidth === el.closest('.word-filters').clientWidth")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

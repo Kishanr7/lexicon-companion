@@ -55,6 +55,9 @@ def test_scripts_offline_and_reconnect(browsers, server, lang, word, sentence):
         assert page.locator(".tabs a").count() == 5
         assert page.evaluate("document.documentElement.scrollWidth <= 360")
         assert min(page.locator(".tabs a").evaluate_all("els => els.map(e => e.getBoundingClientRect().width)")) >= 44
+        # Keep the API unreachable even if Chromium briefly reports online when
+        # reloading the service-worker shell. Asset requests still use the real cache.
+        ctx.route("**/api/**", lambda route: route.abort("internetdisconnected"))
         ctx.set_offline(True)
         page.wait_for_function("!navigator.onLine")
         page.get_by_role("button", name="I don't know").click()
@@ -70,6 +73,7 @@ def test_scripts_offline_and_reconnect(browsers, server, lang, word, sentence):
         expect(page.locator("main")).to_contain_text("Correct match")
         page.get_by_role("button", name="Remembered").click()
         assert server.store.export_all()["guesses"] == []
+        ctx.unroute("**/api/**")
         ctx.set_offline(False)
         page.evaluate("window.dispatchEvent(new Event('online'))")
         page.wait_for_function("JSON.parse(localStorage.getItem('lc.recall.v1:null')).queue.length === 0")

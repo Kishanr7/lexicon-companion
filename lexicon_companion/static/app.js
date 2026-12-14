@@ -77,6 +77,13 @@ if (activeReader) {
   }
 }
 
+document.querySelector(".skip").addEventListener("click", event => {
+  event.preventDefault();
+  $view().focus();
+});
+// Keep keyboard actions immediate, including tab changes and review reveals.
+document.addEventListener("keydown", () => { document.body.dataset.keyboard = ""; });
+document.addEventListener("pointerdown", () => { delete document.body.dataset.keyboard; });
 let toastTimer;
 function toast(message, ms = 3500) {
   const t = document.getElementById("toast");
@@ -439,7 +446,7 @@ async function viewCapture(bookId) {
 
   // -- photo of the page: read on the device, then tap the word -------------------------
   const photoInput = h("input", { type: "file", accept: "image/*", id: "photo-input", hidden: true });
-  const photoBtn = h("button", { type: "button", class: "link", id: "photo-btn" }, "📷 Scan the page");
+  const photoBtn = h("button", { type: "button", class: "link", id: "photo-btn" }, "Scan the page");
   const photoPanel = h("div", { id: "photo-panel", class: "card", hidden: true });
   photoBtn.addEventListener("click", async () => {
     const shot = await takePhoto({ title: "Hold the page flat and fill the frame" });
@@ -955,7 +962,7 @@ async function openBookPicker(current) {
 // online search once it's added (a phone photo in dim light makes a poor cover).
 function coverScanner(t, a, l) {
   const input = h("input", { type: "file", accept: "image/*", id: "cover-input", hidden: true });
-  const btn = h("button", { type: "button", class: "link", id: "scan-cover" }, "📷 Scan the cover");
+  const btn = h("button", { type: "button", class: "link", id: "scan-cover" }, "Scan the cover");
   const status = h("div", { id: "cover-scan", role: "status", "aria-live": "polite" });
   btn.addEventListener("click", async () => {
     const shot = await takePhoto({ title: "Fit the book's cover in the frame" });
@@ -1043,18 +1050,24 @@ function bookForm({ title = "", author = "", language = "en", submitLabel, onSav
 }
 
 function firstBookView() {
-  return h("div", {},
-    h("h1", {}, "What are you reading?"),
-    h("p", { class: "muted" }, "Add the book you're reading now. Every word you save is kept with its sentence, book and page."),
-    h("p", { id: "book-list", class: "muted small" }, "No books yet. Your shelves will fill up as you add them."),
-    bookForm({
-      submitLabel: "Start reading",
-      scan: true,
-      onSave: async (title, author, language) => {
-        const b = await createBook(title, author, "reading", language);
-        location.hash = `#/books/${b.id}/save`;
-      },
-    }));
+  const form = bookForm({
+    submitLabel: "Start reading",
+    scan: true,
+    onSave: async (title, author, language) => {
+      const b = await createBook(title, author, "reading", language);
+      location.hash = `#/books/${b.id}/save`;
+    },
+  });
+  return h("section", { "aria-labelledby": "opening-title" },
+    h("div", { class: "opening wrap" },
+      h("div", { class: "frontispiece", "data-enter": "" },
+        h("img", { src: "/static/library.webp", alt: "" }),
+        h("h1", { id: "opening-title" }, "What are you reading?"),
+        h("p", {}, "Every word you save stays with its sentence, book and page.")),
+      h("div", { class: "first-form" },
+        h("h2", {}, "Add your first book"),
+        h("p", { id: "book-list", class: "muted" }, "No books yet. Start with the one you're reading."),
+        form)));
 }
 
 async function createBook(title, author, shelf = "reading", language = "en") {
@@ -1136,7 +1149,7 @@ function shelfPicker(value, onChange) {
 
 async function viewWords() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
-  const q = h("input", { type: "search", id: "word-search", placeholder: "Search your words", value: params.get("q") || "",
+  const q = h("input", { type: "search", id: "word-search", "aria-label": "Search your words", placeholder: "Search your words", value: params.get("q") || "",
     autocapitalize: "none", autocorrect: "off", spellcheck: "false" });
   const sort = h("select", { id: "word-sort", "aria-label": "Sort" },
     h("option", { value: "recent" }, "Recently met"), h("option", { value: "alpha" }, "A–Z"), h("option", { value: "count" }, "Most met"));
@@ -1162,7 +1175,7 @@ async function viewWords() {
   q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(refresh, 150); });
   sort.addEventListener("change", refresh);
   await refresh();
-  return h("div", {}, h("h1", {}, "Your words"), h("div", { class: "row" }, h("div", { class: "grow" }, q), h("div", {}, sort)), count, list);
+  return h("div", {}, h("h1", {}, "Your words"), h("div", { class: "row word-filters" }, h("div", { class: "grow" }, q), h("div", {}, sort)), count, list);
 }
 
 function wordItem(w) {
@@ -1403,7 +1416,7 @@ async function viewShelves() {
             want: "Books you'd like to read next.",
             finished: "Books you've finished, with every word you met in them." }[key])));
   }
-  return h("div", {}, h("div", { class: "page-head" }, h("h1", {}, "Your shelves"), addBtn), addBox, hero, shelves);
+  return h("div", { class: "library" }, h("div", { class: "page-head" }, h("h1", {}, "Your shelves"), addBtn), addBox, hero, shelves);
 }
 
 async function viewBook(id) {
@@ -1434,7 +1447,7 @@ async function viewBook(id) {
     header.querySelector(".book-head-text").replaceWith(bookForm({ title: b.title, author: b.author, language: b.language, submitLabel: "Save book",
       onSave: async (title, author, language) => { await api("PATCH", `/api/sources/${id}`, { title, author, language }); route(); } }));
   });
-  const coverBtn = h("button", { type: "button", id: "cover-photo" }, "📷 Photograph the cover");
+  const coverBtn = h("button", { type: "button", id: "cover-photo" }, "Photograph the cover");
   coverBtn.addEventListener("click", async () => {
     const shot = await takePhoto({ title: "Fit the book's cover in the frame" });
     if (!shot) return;

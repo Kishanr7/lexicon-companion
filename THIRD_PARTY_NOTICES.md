@@ -13,3 +13,9 @@ Font files are the Latin subsets published by the Fontsource project.
 | Tesseract English model (`4.0.0_best_int`) | `lexicon_companion/static/vendor/tesseract/eng.traineddata.gz` | © Tesseract OCR authors | Apache 2.0 |
 
 The Tesseract files are the published npm packages `tesseract.js`, `tesseract.js-core` and `@tesseract.js-data/eng`, unmodified.
+
+## Reading room photographs
+
+The [library](https://images.unsplash.com/photo-1507842217343-583bb7270b66)
+and [open book](https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8)
+photographs are distributed under the [Unsplash License](https://unsplash.com/license).

@@ -1,6 +1,8 @@
 <!doctype html>
-<html lang="en" data-theme="auto" data-font="literata" data-size="m">
+<html data-type="software" lang="en" data-theme="auto" data-font="literata" data-size="m">
 <head>
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Lexicon</title>
@@ -27,15 +29,19 @@
   <link rel="stylesheet" href="/static/styles.css?v=0.2.0">
 </head>
 <body>
+  <a class="skip" href="#view">Skip to content</a>
+  <header class="masthead">
+    <a class="brand" href="#/" aria-label="Lexicon home"><svg aria-hidden="true" viewBox="0 0 32 36" width="32" height="36" fill="currentColor"><path d="M5 1h22v33L16 27 5 34Z"/><path fill="#fff9e8" d="M10 7h7v1l-2 1v12h3l3-4h1v6H10v-1l2-1V9l-2-1Z"/></svg>Lexicon</a>
+  <nav class="tabs" aria-label="Main">
+    <a href="#/" data-tab="books"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16M9 4v16M14 5l5 15"/></svg>Shelves</a>
+    <a href="#/save" data-tab="capture"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M4 12h16"/></svg>Save</a>
+    <a href="#/words" data-tab="words"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h12M4 19h9"/></svg>Words</a>
+    <a href="#/review" data-tab="review"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></svg>Review</a>
+    <a href="#/more" data-tab="more"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h.5M12 12h.5M20 12h.5"/></svg>More</a>
+  </nav>
+  </header>
   <div id="sync-banner" class="banner" hidden></div>
   <main id="view" tabindex="-1" aria-live="polite"></main>
-  <nav class="tabs" aria-label="Main">
-    <a href="#/" data-tab="books"><span aria-hidden="true">▥</span>Shelves</a>
-    <a href="#/save" data-tab="capture"><span aria-hidden="true">＋</span>Save</a>
-    <a href="#/words" data-tab="words"><span aria-hidden="true">≡</span>Words</a>
-    <a href="#/review" data-tab="review"><span aria-hidden="true">↻</span>Review</a>
-    <a href="#/more" data-tab="more"><span aria-hidden="true">⋯</span>More</a>
-  </nav>
   <div id="toast" class="toast" role="status" hidden></div>
   <noscript>Lexicon needs JavaScript to run.</noscript>
   <script type="module" src="/static/app.js?v=0.2.0"></script>

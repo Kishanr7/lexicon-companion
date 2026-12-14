@@ -152,7 +152,7 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where, pe
     return h(
       "div",
       {},
-      mode === "cloze" ? h("p", { class: "muted" }, place) : h("strong", { dir: "auto" }, card.headword),
+      mode === "cloze" ? h("p", { class: "muted" }, place) : h("strong", { class: "review-word", dir: "auto" }, card.headword),
       h("h2", {}, question),
       sentence,
     );
@@ -209,12 +209,12 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where, pe
   function answer(card, a) {
     return h(
       "div",
-      {},
+      { class: "review-answer" },
       h("p", {}, "Your guess", h("br"), h("strong", { dir: "auto" }, a.text || "I don't know")),
       h(
         "p",
         {},
-        h("strong", { dir: "auto" }, card.headword),
+        h("strong", { class: "review-word", dir: "auto" }, card.headword),
         " — ",
         card.definition || "No meaning saved for this sentence.",
       ),
@@ -271,7 +271,7 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where, pe
           );
       }
     }
-    const panel = h("section", { class: "card", "aria-live": "polite" });
+    const panel = h("section", { class: "card review-panel", "aria-live": "polite" });
     const mode = h(
       "select",
       { id: "review-mode" },
@@ -345,7 +345,9 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where, pe
           write(k, n);
         }
         panel.replaceChildren(
-          h("p", { class: "muted" }, d.total - d.cards.length + " of " + d.total + " recalled"),
+          h("div", { class: "review-progress muted" },
+            h("span", {}, d.total - d.cards.length + " of " + d.total + " recalled"),
+            h("progress", { max: d.total, value: d.total - d.cards.length, "aria-label": "Words recalled" })),
           guessForm(
             card,
             s.mode,
@@ -406,7 +408,7 @@ export function createRecall({ h, api, uid, load, store, OfflineError, where, pe
     draw();
     return h(
       "div",
-      {},
+      { class: "daily" },
       h("h1", {}, "Daily review"),
       h("label", { for: "review-mode" }, "Review mode"),
       mode,
